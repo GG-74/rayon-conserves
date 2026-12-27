@@ -18,11 +18,20 @@ function relier() {
   const cle = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '')
   PropertiesService.getScriptProperties().setProperty('cle', cle)
   const lien = SITE + '#drive=' + Utilities.base64EncodeWebSafe(JSON.stringify({url: url, cle: cle})).replace(/=+$/, '')
+  preparer()
   const f = feuille('Connexion')
   f.clear()
   f.getRange(1, 1, 3, 1).setValues([['Ouvrez ce lien sur votre téléphone, dans Chrome :'], [lien], ['Ce lien est secret. Cet onglet disparaît dès que le téléphone est relié.']])
   f.setColumnWidth(1, 700)
   SpreadsheetApp.getActive().setActiveSheet(f)
+}
+
+/** Largeurs lisibles, et retrait de la première feuille si elle est vide. */
+function preparer() {
+  const s = SpreadsheetApp.getActive(), stock = feuille('Stock'), h = feuille('Historique')
+  ;[120, 280, 140, 90, 120, 80, 140, 180, 220, 140].forEach((l, i) => stock.setColumnWidth(i + 1, l))
+  ;[90, 70, 200, 280, 120, 70, 70].forEach((l, i) => h.setColumnWidth(i + 1, l))
+  s.getSheets().forEach(f => { if (/^(Feuille|Sheet) ?1$/.test(f.getName()) && !f.getLastRow()) s.deleteSheet(f) })
 }
 
 /** Seule une vraie visite connaît l'adresse publiée (/exec) : on la note pour relier(). */
