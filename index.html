@@ -83,7 +83,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
  <label>Objet<input id="subject"></label>
  <label>Message<textarea id="text"></textarea></label>
  <button class="wide" id="rewrite" hidden style="margin-bottom:10px">Réécrire le message d’après le stock</button>
- <div class="row"><button class="pri" id="gmail" hidden>Envoyer avec Gmail</button><button id="mailto">Ouvrir ma messagerie</button><button id="copy">Copier le message</button></div>
+ <div class="row"><button class="pri" id="codes" style="flex-basis:100%">Envoyer avec les codes-barres</button><button class="pri" id="gmail" hidden>Envoyer avec Gmail</button><button id="mailto">Ouvrir ma messagerie</button><button id="copy">Copier le message</button></div>
  <p class="mut" id="mailnote" role="status" style="margin-top:12px"></p></div>
 </section>
 <section id="v-hist" hidden><h2>Historique</h2><div id="hist"></div></section>
@@ -303,6 +303,26 @@ $('gmail').onclick=async e=>{const m=mail(),b=e.currentTarget;if(!m)return;b.dis
  try{await mcp.callTool('Gmail','send_message',m);$('mailnote').textContent='Mail envoyé à '+m.to.join(', ')+'.';mark('Gmail',m.to)}
  catch(x){$('mailnote').textContent=['needs_reauth','server_not_connected','not_in_manifest','not_granted'].includes(x?.code)?'Gmail n’est pas accessible ici : rien n’a été envoyé. Copiez le message ou ouvrez votre messagerie.':'L’envoi n’est pas confirmé. Regardez vos messages envoyés dans Gmail avant de recommencer.'}
  b.disabled=false;b.textContent='Envoyer avec Gmail'}
+/* Codes-barres en image, à scanner sur l’écran : dessinés ici, sans aucun service extérieur. */
+const EG=['0001101','0011001','0010011','0111101','0100011','0110001','0101111','0111011','0110111','0001011'],EP=['LLLLLL','LLGLGG','LLGGLG','LLGGGL','LGLLGG','LGGLLG','LGGGLL','LGLGLG','LGLGGL','LGGLGL']
+const inv=t=>t.replace(/./g,b=>1-b),barres=c=>{if(!eanOk(c))return '';const l=d=>EG[d],R=d=>inv(EG[d]),g=d=>[...R(d)].reverse().join(''),n=c.length===13?1:0,k=c.length===13?6:4,p=n?EP[c[0]]:'LLLL'
+ return '101'+[...c.slice(n,n+k)].map((d,i)=>p[i]==='G'?g(d):l(d)).join('')+'01010'+[...c.slice(n+k)].map(R).join('')+'101'}
+function planche(ps){const L=800,H=330,v=document.createElement('canvas'),g=v.getContext('2d');v.width=L;v.height=H*ps.length;g.fillStyle='#fff';g.fillRect(0,0,L,v.height)
+ const mot=(t,x,y,f,m)=>{g.font=f+' "Barlow",Arial,sans-serif';if(g.measureText(t).width>m){while(t&&g.measureText(t+'…').width>m)t=t.slice(0,-1);t+='…'}g.fillText(t,x,y)}
+ ps.forEach((p,i)=>{const y=i*H,b=barres(p.code),e=6,x=Math.round((L-b.length*e)/2);g.fillStyle='#000';g.textAlign='left'
+  mot([p.nom,p.format].filter(Boolean).join(' '),30,y+48,'700 34px',L-60);mot([p.marque,boites(p.qte)+' en stock',CONS[p.consigne]?.[0]].filter(Boolean).join(' · '),30,y+86,'400 25px',L-60)
+  for(let j=0;j<b.length;j++)if(b[j]==='1')g.fillRect(x+j*e,y+112,e,146)
+  g.textAlign='center';mot(p.code+(b?'':' (code non scannable)'),L/2,b?y+290:y+190,'600 30px',L-60);if(i<ps.length-1){g.fillStyle='#ccc';g.fillRect(0,y+H-2,L,2)}})
+ return new Promise((ok,no)=>v.toBlob(x=>x?ok(x):no(),'image/png'))}
+const partage=()=>{try{return !!navigator.canShare?.({files:[new File([''],'a.png',{type:'image/png'})]})}catch{return false}}
+if(!partage())$('codes').textContent='Télécharger les codes-barres'
+$('codes').onclick=async e=>{const b=e.currentTarget,ps=list().filter(p=>p.consigne&&picked?.has(p.code));if(!ps.length)return toast('Cochez au moins un produit.')
+ b.disabled=true;try{const lots=[];for(let i=0;i<ps.length;i+=6)lots.push(ps.slice(i,i+6));if(lots.length>10)return toast('60 produits au maximum par envoi. Décochez-en quelques-uns.')
+  const im=await Promise.all(lots.map(planche)),nom=i=>'codes-barres-'+day()+(im.length>1?'-'+(i+1):'')+'.png'
+  if(!partage()){if(!dl)return toast('Téléchargement impossible ici.');for(let i=0;i<im.length;i++)await dl.save({filename:nom(i),data:im[i]});return}
+  const to=mails($('to').value);if(to.length)try{await navigator.clipboard.writeText(to.join(', '));$('mailnote').textContent='Choisissez Gmail. Les adresses sont copiées : collez-les dans « À ».'}catch{}
+  await navigator.share({title:$('subject').value.trim(),text:$('text').value+'\n\nLes codes-barres à scanner sont dans l’image jointe.',files:im.map((x,i)=>new File([x],nom(i),{type:'image/png'}))});askSent('partage',to)
+ }catch(x){if(x?.name!=='AbortError')toast('Le partage n’a pas marché. Utilisez « Ouvrir ma messagerie ».')}finally{b.disabled=false}}
 const askSent=(via,to)=>toast('Mail envoyé ?','Oui, le noter',()=>mark(via,to))
 $('mailto').onclick=()=>{const m=mail();if(!m)return;const a=document.createElement('a');a.href='mailto:'+m.to.map(encodeURIComponent).join(',')+'?subject='+encodeURIComponent(m.subject)+'&body='+encodeURIComponent(m.body.replace(/\n/g,'\r\n'));document.body.append(a);a.click();a.remove();$('mailnote').textContent='Si rien ne s’ouvre, utilisez « Copier le message ».';askSent('messagerie',m.to)}
 $('copy').onclick=()=>{const t=$('subject').value+'\n\n'+$('text').value;const no=()=>{$('text').focus();$('text').select();toast('Copie refusée : le message est sélectionné, copiez-le à la main.')};try{navigator.clipboard.writeText(t).then(()=>askSent('copie',mails($('to').value)),no)}catch{no()}}
