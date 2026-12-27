@@ -1,6 +1,7 @@
 /**
- * Rayon conserves : reçoit le stock du téléphone et l'écrit dans ce classeur.
- * Le script n'a accès qu'à ce classeur.
+ * Rayon conserves : reçoit le stock du téléphone et l'écrit dans ce classeur,
+ * et envoie les mails préparés dans l'application.
+ * Le script n'a accès qu'à ce classeur ; il ne peut pas lire les mails.
  * @OnlyCurrentDoc
  */
 const SITE = 'https://gg-74.github.io/rayon-conserves/'
@@ -61,6 +62,7 @@ function traiter(d) {
   const props = PropertiesService.getScriptProperties()
   const cle = props.getProperty('cle')
   if (!cle || !d || d.cle !== cle) return {ok: false, erreur: 'cle'}
+  if (d.action === 'mail') return envoyerMail(d)
   const garde = lireSauvegarde()
   if (d.action === 'lire') return {ok: true, sauvegarde: garde}
   if (d.action !== 'ecrire' || !d.docs || typeof d.docs !== 'object' || !d.appareil) return {ok: false, erreur: 'demande'}
@@ -81,6 +83,33 @@ function traiter(d) {
   const c = SpreadsheetApp.getActive().getSheetByName('Connexion')
   if (c) SpreadsheetApp.getActive().deleteSheet(c)
   return {ok: true, date: date, produits: produits.length}
+}
+
+/** Envoie un mail relu dans l'application. Chaque code-barres est placé sous la ligne de son produit. */
+function envoyerMail(d) {
+  const a = Array.isArray(d.a) ? d.a.map(String) : [], codes = Array.isArray(d.codes) ? d.codes : []
+  const objet = String(d.objet || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200), corps = String(d.texte || '')
+  if (!a.length || a.length > 10 || !a.every(m => /^[^\s@,;<>"]+@[^\s@,;<>"]+\.[^\s@,;<>"]+$/.test(m)) || !objet || !corps.trim() || corps.length > 20000 || codes.length > 40 || !/^[\w-]{8,60}$/.test(d.id)) return {ok: false, erreur: 'mail'}
+  if (!codes.every(c => /^\d{4,18}$/.test(c.code) && /^iVBOR[A-Za-z0-9+/=]+$/.test(c.png))) return {ok: false, erreur: 'mail'}
+  // Même envoi répété après une coupure de réseau : le mail ne part qu'une fois.
+  const memoire = CacheService.getScriptCache()
+  if (memoire.get('mail-' + d.id)) return {ok: true, deja: true}
+  if (MailApp.getRemainingDailyQuota() < a.length) return {ok: false, erreur: 'quota'}
+  const html = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+  const images = {}, places = {}
+  const image = c => {
+    places[c.code] = true
+    images['c' + c.code] = Utilities.newBlob(Utilities.base64Decode(c.png), 'image/png', c.code + '.png')
+    return '<div style="margin:8px 0 20px"><img src="cid:c' + c.code + '" width="339" alt="Code-barres ' + c.code + '" style="display:block;background:#ffffff"></div>'
+  }
+  let page = corps.split(/\r?\n/).map(l => {
+    const c = codes.filter(x => !places[x.code] && new RegExp('(^|\\D)' + x.code + '(\\D|$)').test(l))
+    return '<div>' + (html(l) || '<br>') + '</div>' + c.map(image).join('')
+  }).join('')
+  page += codes.filter(c => !places[c.code]).map(c => '<div>' + html(c.nom) + ' (' + c.code + ')</div>' + image(c)).join('')
+  MailApp.sendEmail({to: a.join(','), subject: objet, body: corps, htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">' + page + '</div>', inlineImages: images})
+  memoire.put('mail-' + d.id, '1', 21600)
+  return {ok: true}
 }
 
 function feuille(nom) {
