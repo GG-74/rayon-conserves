@@ -86,7 +86,11 @@ function traiter(d) {
   return {ok: true, date: date, produits: produits.length}
 }
 
-/** Envoie un mail relu dans l'application. Chaque code-barres est placé sous la ligne de son produit. */
+/**
+ * Envoie un mail relu dans l'application. Le texte reste celui de la personne : seule la présentation change.
+ * Un paragraphe qui commence par le nom d'un produit devient un cadre, avec son code-barres à la place du numéro.
+ * Pas de tableau ni de couleur imposée : en mode sombre, le texte d'un tableau peut rester noir.
+ */
 function envoyerMail(d) {
   const a = Array.isArray(d.a) ? d.a.map(String) : [], codes = Array.isArray(d.codes) ? d.codes : []
   const objet = String(d.objet || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 200), corps = String(d.texte || '')
@@ -101,11 +105,21 @@ function envoyerMail(d) {
   const image = c => {
     places[c.code] = true
     images['c' + c.code] = Utilities.newBlob(Utilities.base64Decode(c.png), 'image/png', c.code + '.png')
-    return '<div style="margin:8px 0 20px"><img src="cid:c' + c.code + '" width="339" alt="Code-barres ' + c.code + '" style="display:block;background:#ffffff"></div>'
+    return '<div style="margin:10px 0 4px"><img src="cid:c' + c.code + '" width="339" alt="Code-barres ' + c.code + '" style="display:block;max-width:100%;height:auto;background:#ffffff"></div>'
   }
-  let page = corps.split(/\r?\n/).map(l => {
+  const liste = v => (Array.isArray(v) ? v : []).map(x => String(x).trim())
+  const noms = liste(d.noms), titres = liste(d.titres)
+  const ligne = (l, style) => {
     const c = codes.filter(x => !places[x.code] && new RegExp('(^|\\D)' + x.code + '(\\D|$)').test(l))
-    return '<div>' + (html(l) || '<br>') + '</div>' + c.map(image).join('')
+    const seul = c.length === 1 && l.trim() === 'Code-barres : ' + c[0].code
+    return (seul ? '' : '<div' + (style ? ' style="' + style + '"' : '') + '>' + html(l) + '</div>') + c.map(image).join('')
+  }
+  let page = corps.split(/\r?\n(?:[ \t]*\r?\n)+/).map(b => {
+    const l = b.split(/\r?\n/), t = l[0].trim()
+    if (l.length === 1 && titres.indexOf(t) >= 0) return '<div style="margin:28px 0 12px;padding-bottom:6px;border-bottom:3px solid #b3261b;font-size:20px;font-weight:bold">' + html(t.replace(/\s*:$/, '')) + '</div>'
+    if (noms.indexOf(t) < 0) return '<div style="margin:0 0 16px">' + l.map(x => ligne(x)).join('') + '</div>'
+    return '<div style="max-width:390px;margin:0 0 18px;border:1px solid #9a9a9a;border-radius:8px;padding:14px 16px">' +
+      l.map((x, i) => ligne(x, i === 0 ? 'font-size:18px;font-weight:bold;line-height:1.3' : /^En stock :/.test(x) ? 'margin-top:6px;font-size:18px;font-weight:bold' : '')).join('') + '</div>'
   }).join('')
   page += codes.filter(c => !places[c.code]).map(c => '<div>' + html(c.nom) + ' (' + c.code + ')</div>' + image(c)).join('')
   MailApp.sendEmail({to: a.join(','), subject: objet, body: corps, htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">' + page + '</div>', inlineImages: images})
