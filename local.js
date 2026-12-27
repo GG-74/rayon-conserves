@@ -82,7 +82,7 @@ window.drive={
  couper(){clearTimeout(timer);for(const k of ['lien','attente','date'])ecris(k,null);dire({})},
  remplacer(){force=true;ecris('attente',Date.now());return envoyer()},
  async reprendre(){const r=await appel({action:'lire'});if(!r.sauvegarde)throw 0;const ici=(await window.sauvegarde.lire()).docs,d=r.sauvegarde.docs;for(const k in d)if(ici[k]?.photo)d[k].photo=ici[k].photo;force=true;return window.sauvegarde.remettre(r.sauvegarde)}}
-addEventListener('online',envoyer);addEventListener('load',envoyer);document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyer()})
+addEventListener('online',envoyer);addEventListener('load',()=>{/* Nouvelles colonnes du tableau : un envoi complet, une seule fois. */if(lis('lien')&&lis('colonnes')!==2){ecris('colonnes',2);ecris('attente',lis('attente')??Date.now())}envoyer()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyer()})
 }
 navigator.storage?.persist?.()
 if('serviceWorker'in navigator){navigator.serviceWorker.register('sw.js')
