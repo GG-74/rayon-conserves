@@ -21,7 +21,9 @@ function relier() {
   preparer()
   const f = feuille('Connexion')
   f.clear()
-  f.getRange(1, 1, 3, 1).setValues([['Ouvrez ce lien sur votre téléphone, dans Chrome :'], [lien], ['Ce lien est secret. Cet onglet disparaît dès que le téléphone est relié.']])
+  // Plusieurs lignes vides au-dessus : sur téléphone, la barre du titre peut cacher les premières.
+  f.getRange(12, 1, 3, 1).setValues([['Ouvrez ce lien sur votre téléphone, dans Chrome :'], [lien], ['Ce lien est secret. Cet onglet disparaît dès que le téléphone est relié.']])
+  f.getRange(13, 1).setFontSize(18)
   f.setColumnWidth(1, 700)
   SpreadsheetApp.getActive().setActiveSheet(f)
 }
