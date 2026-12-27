@@ -50,6 +50,8 @@ small,.mut{color:var(--mut);font-size:14px;font-weight:400}
 .warn{background:var(--pois);color:#2b1a05}
 dialog{border:0;border-radius:18px 18px 0 0;background:var(--bg);color:var(--ink);padding:18px 16px 22px;width:min(100%,620px);max-width:none;max-height:92%;margin:auto auto 0;overflow-y:auto}
 dialog::backdrop{background:#1a0c08b3}
+#zoom{margin:auto;border-radius:18px;width:min(94%,620px);padding:14px}#zoom::backdrop{background:#1a0c08e0}#zoom img{display:block;width:100%;height:min(68vh,580px);object-fit:contain;background:#fff;border-radius:10px}#zoom p{margin:12px 0}
+.pic img{cursor:zoom-in}
 .head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}.head h2{margin:6px 0 0}
 .big{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;align-items:center;margin-bottom:14px}.big .can{width:110px;height:122px}
 .ops{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}.ops button{padding:8px 2px;font-size:15px}.ops [aria-pressed=true]{background:var(--ink);color:var(--bg)}
@@ -104,7 +106,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 </section>
 </main>
 <nav aria-label="Écrans"><div id="tabs"></div></nav>
-<dialog id="dlg"></dialog><div id="toast" role="status" hidden></div>
+<dialog id="dlg"></dialog><dialog id="zoom" aria-label="Photo du produit"></dialog><div id="toast" role="status" hidden></div>
 <script src="local.js"></script>
 <script>
 {
@@ -122,7 +124,7 @@ const eanOk=c=>{if(!/^(\d{8}|\d{13})$/.test(c))return false;const a=[...c].map(N
 const mails=s=>s.split(/[,;\s]+/).filter(Boolean),okMail=m=>/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(m)
 const dans30=()=>{const d=new Date();d.setDate(d.getDate()+30);return day(d)}
 const can=(n,c)=>{const [bg,fg]=c==='stop'?['#b3261b','#fff']:c?['#f3c14b','#2b1a05']:['#e9dcd3','#2b1a05'];return `<svg class="can" viewBox="0 0 72 80" aria-hidden="true"><path fill="#aeb4b6" d="M5 11v58c0 6 14 10 31 10s31-4 31-10V11z"/><path fill="${bg}" d="M5 21c4 5 16 8 31 8s27-3 31-8v41c-4 5-16 8-31 8S9 67 5 62z"/><path fill="#000" opacity=".13" d="M54 28c6-1 11-4 13-7v41c-2 3-7 6-13 7z"/><ellipse cx="36" cy="11" rx="31" ry="9.500" fill="#d9dddd"/><ellipse cx="36" cy="11" rx="25" ry="6.500" fill="#bcc3c5"/><path d="M29 11h14" stroke="#eef1f1" stroke-width="4" stroke-linecap="round"/><text x="36" y="58" fill="${fg}">${esc(n)}</text></svg>`}
-const pic=p=>p.photo?`<span class="pic"><img src="${p.photo.startsWith('data:image/jpeg;base64,')?esc(p.photo):'/_blob/'+esc(encodeURIComponent(p.photo))}" alt="" data-n="${esc(p.qte)}" data-k="${esc(p.consigne)}"><em class="${p.consigne==='stop'?'stop':p.consigne?'y':''}">${esc(p.qte)}</em></span>`:can(p.qte,p.consigne)
+const pic=p=>p.photo?`<span class="pic"><img src="${p.photo.startsWith('data:image/jpeg;base64,')?esc(p.photo):'/_blob/'+esc(encodeURIComponent(p.photo))}" alt="" data-n="${esc(p.qte)}" data-k="${esc(p.consigne)}" data-z="${esc(p.code)}"><em class="${p.consigne==='stop'?'stop':p.consigne?'y':''}">${esc(p.qte)}</em></span>`:can(p.qte,p.consigne)
 document.addEventListener('error',e=>{const i=e.target;if(i.matches?.('.pic img[data-n]'))i.parentNode.outerHTML=can(i.dataset.n,i.dataset.k)},true)
 function toast(t,label,fn){clearTimeout(toastT);const b=$('toast');b.replaceChildren(Object.assign(document.createElement('span'),{textContent:t}));if(fn){const a=Object.assign(document.createElement('button'),{textContent:label});a.onclick=()=>{b.hidden=true;fn()};b.append(a)}
  (dlg.open?dlg:document.body).append(b);b.hidden=false;toastT=setTimeout(()=>b.hidden=true,fn?8000:4500)}
@@ -175,6 +177,15 @@ let enCours=false
 async function completer(){if(enCours||!window.chercheur||!assets||!navigator.onLine)return;enCours=true
  for(const tour of [1,2]){const m=list().filter(p=>!p.photo&&surWeb(p.code)).slice(0,60);for(const p of m){const r=await chercher(p.code).catch(()=>null);photo(p.code,r);await new Promise(o=>setTimeout(o,1200))}await chain}
  enCours=false}
+
+/* Photo en grand : celle du téléphone tout de suite, puis une plus nette si le réseau le permet. */
+const grandes=new Map()
+function zoom(im){const c=im.dataset.z||'',p=prods.get(c),z=$('zoom'),d=grandes.get(c)
+ z.innerHTML=`<img alt="${esc(p?.nom||'Photo du produit')}"><p>${p?`<b>${esc(p.nom)}</b><br><span class="mut">${esc([p.marque,p.format].filter(Boolean).join(' · '))}</span>`:''}</p><button class="wide">Fermer</button>`
+ const g=z.firstElementChild;g.src=d||im.src;z.dataset.c=c;z.showModal()
+ if(!d&&c&&surWeb(c)&&window.grande&&navigator.onLine)window.grande(c).then(b=>{const u=URL.createObjectURL(b);if(grandes.size>7){const [k,v]=grandes.entries().next().value;grandes.delete(k);if(v!==$('zoom').querySelector('img')?.src)URL.revokeObjectURL(v)}grandes.set(c,u);if(z.open&&z.dataset.c===c)g.src=u},()=>{})}
+$('zoom').onclick=()=>$('zoom').close()
+document.addEventListener('click',e=>{const im=e.target.closest?.('.pic')?.querySelector('img');if(im){e.preventDefault();e.stopPropagation();zoom(im)}},true)
 
 /* Écrans */
 function go(t){tab=t;for(const k in TABS)$('v-'+k).hidden=k!==t;$('tabs').innerHTML=Object.entries(TABS).map(([k,v])=>`<button data-t="${k}"${k===t?' aria-current="page"':''}>${v}</button>`).toSpliced(2,0,'<button id="scan" aria-label="Scanner"><svg width="30" height="30" viewBox="0 0 30 30" fill="none" stroke="currentColor" stroke-width="2.600" stroke-linecap="round"><path d="M3 9V3h6M21 3h6v6M27 21v6h-6M9 27H3v-6M9 10v10M13 10v10M17 10v10M21 10v10"/></svg></button>').join('');$('main').scrollTop=0;draw()}

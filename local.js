@@ -44,8 +44,11 @@ const OFF='https://world.openfoodfacts.org/api/v2/product/',CHAMPS='code,product
 const appel=(u,ms,headers)=>fetch(u,{signal:AbortSignal.timeout(ms),credentials:'omit',cache:'no-store',redirect:'error',referrerPolicy:'no-referrer',headers})
 const image=async(u,ms)=>{const r=await appel(u,ms),b=r.ok?await r.blob():null;if(!b?.type.startsWith('image/')||b.type.includes('svg'))throw 0;(await createImageBitmap(b)).close();return b}
 const fiche=async c=>{const r=await appel(OFF+c+'.json?fields='+CHAMPS,8000,{'X-User-Agent':'RayonConserves/1.0'});if(r.status===404)return null;if(!r.ok)throw 0;const d=await r.json();return d.status===1&&d.product?.code===c?d.product:null}
+const leclerc=(c,n)=>'https://fgellaobb.filerobot.com/'+c+'?fit=fit&fmt=pjpeg&hei='+n+'&op_sharpen=1&qlt=85&resmode=bilin&trim=0.5&wid='+n
+/* Photo en grand, demandée seulement quand on l’ouvre : mêmes sources, dans le même ordre. */
+window.grande=c=>image(leclerc(c,900),15000).catch(async()=>{const u=(await fiche(c))?.image_front_url;if(!/^https:\/\/images\.openfoodfacts\.org\/images\/products\//.test(u))throw 0;return image(u.replace(/\.400\.jpg$/,'.full.jpg'),15000).catch(()=>image(u,15000))})
 window.chercheur=async c=>{if(!navigator.onLine)throw {code:'hors_ligne'}
- const [f,l]=await Promise.allSettled([fiche(c),image('https://fgellaobb.filerobot.com/'+c+'?fit=fit&fmt=pjpeg&hei=450&op_sharpen=1&qlt=85&resmode=bilin&trim=0.5&wid=450',5000)])
+ const [f,l]=await Promise.allSettled([fiche(c),image(leclerc(c,450),5000)])
  const p=f.value,t=(v,n)=>typeof v==='string'?v.replace(/\s+/g,' ').trim().slice(0,n):'';let blob=l.value||null,de=blob?'photo E.Leclerc':''
  if(!blob&&p){const u=p.image_front_url||p.image_front_small_url;if(/^https:\/\/images\.openfoodfacts\.org\/images\/products\//.test(u))blob=await image(u,8000).catch(()=>null);if(blob)de='photo Open Food Facts (CC BY-SA)'}
  if(f.status==='rejected'&&!blob)throw {code:'reponse'}
