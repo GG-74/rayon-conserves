@@ -77,6 +77,7 @@ function traiter(d) {
   }
   ecrireStock(produits)
   ecrireHistorique(jours)
+  ecrireSignalements(jours, produits)
   const date = new Date().toISOString()
   ecrireSauvegarde({format: 'rayon-conserves-1', date: date, docs: d.docs})
   props.setProperty('appareil', String(d.appareil))
@@ -135,8 +136,9 @@ function tableau(f, titres, lignes) {
 
 function ecrireStock(produits) {
   produits.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'))
-  tableau(feuille('Stock'), ['Code-barres', 'Produit', 'Marque', 'Format', 'Emplacement', 'Quantité', 'Date la plus courte', 'Consigne', 'Précision', 'Modifié le'],
-    produits.map(p => [texte(p.code), texte(p.nom), texte(p.marque), texte(p.format), texte(p.place), Number(p.qte) || 0, p.date ? new Date(p.date + 'T12:00:00') : '', CONSIGNES[p.consigne] || '', texte(p.note), p.maj ? new Date(p.maj) : '']))
+  tableau(feuille('Stock'), ['Code-barres', 'Produit', 'Marque', 'Format', 'Emplacement', 'Quantité', 'Date la plus courte', 'Consigne', 'Précision', 'Modifié le', 'Signalé', 'Signalé le'],
+    produits.map(p => [texte(p.code), texte(p.nom), texte(p.marque), texte(p.format), texte(p.place), Number(p.qte) || 0, p.date ? new Date(p.date + 'T12:00:00') : '', CONSIGNES[p.consigne] || '', texte(p.note), p.maj ? new Date(p.maj) : '', p.consigne ? (p.signale ? 'Oui' : 'Non') : '', p.consigne && p.signale ? new Date(p.signale) : '']))
+  if (produits.length) feuille('Stock').getRange(2, 12, produits.length, 1).setNumberFormat('dd/MM/yyyy')
 }
 
 /** Les jours reçus sont réécrits ; les jours plus anciens déjà dans la feuille sont gardés. */
@@ -152,6 +154,36 @@ function ecrireHistorique(jours) {
   const lignes = neufs.concat(vieux).sort((a, b) => a[0] === b[0] ? new Date(b[1]) - new Date(a[1]) : a[0] < b[0] ? 1 : -1)
   tableau(f, ['Jour', 'Heure', 'Opération', 'Produit', 'Code-barres', 'Boîtes', 'Reste'], lignes)
   if (lignes.length) f.getRange(2, 2, lignes.length, 1).setNumberFormat('HH:mm')
+}
+
+/** Une ligne par produit et par mail envoyé. Les lignes déjà écrites ne sont jamais modifiées ni retirées. */
+function ecrireSignalements(jours, produits) {
+  const titres = ['Signalé le', 'Produit', 'Marque', 'Code-barres', 'Raison', 'Précision', 'Boîtes en stock', 'Signalé']
+  const f = feuille('Signalements'), n = titres.length, connus = {}, neufs = []
+  if (!f.getLastRow()) {
+    tableau(f, titres, [])
+    ;[130, 280, 140, 130, 190, 240, 120, 80].forEach((l, i) => f.setColumnWidth(i + 1, l))
+  }
+  const cle = (date, code) => Math.round(new Date(date).getTime() / 1000) + ' ' + code
+  if (f.getLastRow() > 1) f.getRange(2, 1, f.getLastRow() - 1, n).getValues().forEach(l => { connus[cle(l[0], l[3])] = true })
+  jours.forEach(j => Object.keys(j.items || {}).forEach(k => {
+    const m = j.items[k]
+    if (m.op !== 'mail' || m.annule) return
+    const quand = new Date(Math.floor(Number(m.at) / 1000) * 1000)
+    // Les premiers mails notés n'avaient pas le détail : on le retrouve par la date portée par chaque produit.
+    const detail = Array.isArray(m.produits) ? m.produits : produits.filter(p => p.consigne && Math.abs(p.signale - m.at) < 60000)
+    detail.forEach(p => {
+      if (connus[cle(quand, p.code)]) return
+      connus[cle(quand, p.code)] = true
+      neufs.push([quand, texte(p.nom), texte(p.marque), texte(p.code), p.consigne === 'info' ? 'Pour information' : CONSIGNES[p.consigne] || '', texte(p.note), Number(p.qte) || 0, 'Oui'])
+    })
+  }))
+  if (!neufs.length) return
+  neufs.sort((a, b) => b[0] - a[0])
+  f.insertRowsAfter(1, neufs.length)
+  f.getRange(2, 4, neufs.length, 1).setNumberFormat('@')
+  f.getRange(2, 1, neufs.length, n).setFontWeight('normal').setBackground(null).setFontColor(null).setValues(neufs)
+  f.getRange(2, 1, neufs.length, 1).setNumberFormat('dd/MM/yyyy HH:mm')
 }
 
 /** Copie complète, découpée car une cellule contient au plus 50 000 caractères. */
