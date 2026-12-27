@@ -6,7 +6,7 @@
  */
 const SITE = 'https://gg-74.github.io/rayon-conserves/'
 const CONSIGNES = {stop: 'Arrêter les commandes', baisse: 'Réduire les commandes', commander: 'À commander', date: 'Date courte, à écouler', info: 'À signaler'}
-const OPERATIONS = {entree: 'Entrée', sortie: 'Mise en rayon', perte: 'Perte', compte: 'Comptage', mail: 'Mail aux responsables'}
+const OPERATIONS = {entree: 'Entrée', sortie: 'Mise en rayon', perte: 'Perte', compte: 'Comptage', mail: 'Mail aux responsables', import: 'Ajout depuis Drive'}
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Rayon conserves').addItem('Relier un téléphone', 'relier').addToUi()
@@ -64,6 +64,7 @@ function traiter(d) {
   if (!cle || !d || d.cle !== cle) return {ok: false, erreur: 'cle'}
   if (d.action === 'mail') return envoyerMail(d)
   const garde = lireSauvegarde()
+  if (d.action === 'importer') return {ok: true, produits: lireImport().filter(l => !l.ajoute)}
   if (d.action === 'lire') return {ok: true, sauvegarde: garde}
   if (d.action !== 'ecrire' || !d.docs || typeof d.docs !== 'object' || !d.appareil) return {ok: false, erreur: 'demande'}
   const produits = [], jours = []
@@ -83,7 +84,7 @@ function traiter(d) {
   props.setProperty('appareil', String(d.appareil))
   const c = SpreadsheetApp.getActive().getSheetByName('Connexion')
   if (c) SpreadsheetApp.getActive().deleteSheet(c)
-  return {ok: true, date: date, produits: produits.length}
+  return {ok: true, date: date, produits: produits.length, nouveaux: suivreImport(produits, date)}
 }
 
 /**
@@ -150,9 +151,9 @@ function tableau(f, titres, lignes) {
 
 function ecrireStock(produits) {
   produits.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'))
-  tableau(feuille('Stock'), ['Code-barres', 'Produit', 'Marque', 'Format', 'Emplacement', 'Quantité', 'Date la plus courte', 'Consigne', 'Précision', 'Modifié le', 'Signalé', 'Signalé le'],
-    produits.map(p => [texte(p.code), texte(p.nom), texte(p.marque), texte(p.format), texte(p.place), Number(p.qte) || 0, p.date ? new Date(p.date + 'T12:00:00') : '', CONSIGNES[p.consigne] || '', texte(p.note), p.maj ? new Date(p.maj) : '', p.consigne ? (p.signale ? 'Oui' : 'Non') : '', p.consigne && p.signale ? new Date(p.signale) : '']))
-  if (produits.length) feuille('Stock').getRange(2, 12, produits.length, 1).setNumberFormat('dd/MM/yyyy')
+  tableau(feuille('Stock'), ['Code-barres', 'Produit', 'Marque', 'Format', 'Emplacement', 'Quantité', 'Date la plus courte', 'Consigne', 'Précision', 'Modifié le', 'Signalé', 'Signalé le', 'À recompter (relevé du)'],
+    produits.map(p => [texte(p.code), texte(p.nom), texte(p.marque), texte(p.format), texte(p.place), Number(p.qte) || 0, p.date ? new Date(p.date + 'T12:00:00') : '', CONSIGNES[p.consigne] || '', texte(p.note), p.maj ? new Date(p.maj) : '', p.consigne ? (p.signale ? 'Oui' : 'Non') : '', p.consigne && p.signale ? new Date(p.signale) : '', p.releve ? new Date(p.releve + 'T12:00:00') : '']))
+  if (produits.length) feuille('Stock').getRange(2, 12, produits.length, 2).setNumberFormat('dd/MM/yyyy')
 }
 
 /** Les jours reçus sont réécrits ; les jours plus anciens déjà dans la feuille sont gardés. */
@@ -198,6 +199,31 @@ function ecrireSignalements(jours, produits) {
   f.getRange(2, 4, neufs.length, 1).setNumberFormat('@')
   f.getRange(2, 1, neufs.length, n).setFontWeight('normal').setBackground(null).setFontColor(null).setValues(neufs)
   f.getRange(2, 1, neufs.length, 1).setNumberFormat('dd/MM/yyyy HH:mm')
+}
+
+/**
+ * Onglet facultatif « À importer » : Code-barres, Produit, Marque, Format, Quantité, Relevé du, Ajouté le.
+ * Le téléphone propose ces produits, et la dernière colonne est remplie quand il les a.
+ */
+function lireImport() {
+  const f = SpreadsheetApp.getActive().getSheetByName('À importer')
+  if (!f || f.getLastRow() < 2) return []
+  return f.getRange(2, 1, f.getLastRow() - 1, 7).getValues().map((l, i) => ({
+    ligne: i + 2, code: String(l[0]).trim(), nom: String(l[1]).trim(), marque: String(l[2]).trim(), format: String(l[3]).trim(), qte: Math.max(0, Math.round(Number(l[4]) || 0)),
+    releve: l[5] && typeof l[5] === 'object' ? Utilities.formatDate(l[5], SpreadsheetApp.getActive().getSpreadsheetTimeZone(), 'yyyy-MM-dd') : /^\d{4}-\d\d-\d\d$/.test(l[5]) ? l[5] : '', ajoute: !!l[6]
+  })).filter(l => /^\d{4,18}$/.test(l.code) && l.nom)
+}
+
+function suivreImport(produits, date) {
+  const presents = {}
+  produits.forEach(p => { presents[p.code] = true })
+  let reste = 0
+  lireImport().forEach(l => {
+    if (l.ajoute) return
+    if (presents[l.code]) SpreadsheetApp.getActive().getSheetByName('À importer').getRange(l.ligne, 7, 1, 1).setValues([[new Date(date)]])
+    else reste++
+  })
+  return reste
 }
 
 /** Copie complète, découpée car une cellule contient au plus 50 000 caractères. */
