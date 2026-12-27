@@ -6,7 +6,7 @@ const tx=(mode,fn)=>base.then(b=>new Promise((ok,no)=>{const t=b.transaction('do
 const subs=new Set(),meta={fromCache:false,hasPendingWrites:false},canal=new BroadcastChannel('rayon-conserves')
 const fire=()=>subs.forEach(f=>f())
 canal.onmessage=fire
-const changed=()=>{fire();canal.postMessage(1)}
+const changed=()=>{fire();canal.postMessage(1);window.drive?.change()}
 const merge=(a,b)=>{const o={...a};for(const k in b)o[k]=b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])?merge(o[k]||{},b[k]):b[k];return o}
 const snap=(path,v)=>({id:path.split('/').pop(),exists:v!==undefined,data:()=>v,metadata:meta})
 const listen=(read,next,error)=>{const f=()=>read().then(next,e=>error?.(e));subs.add(f);f();return()=>subs.delete(f)}
@@ -42,6 +42,32 @@ window.claude={use:async n=>n==='db'?(await base,{doc,collection}):n==='download
 window.sauvegarde={
  lire:async()=>{const b=await base,t=b.transaction('docs').objectStore('docs'),p=r=>new Promise((ok,no)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>no(r.error)});const [k,v]=await Promise.all([p(t.getAllKeys()),p(t.getAll())]);return {format:'rayon-conserves-1',date:new Date().toISOString(),docs:Object.fromEntries(k.map((x,i)=>[x,v[i]]))}},
  remettre:async j=>{const e=Object.entries(j?.docs||{});if(j?.format!=='rayon-conserves-1'||!e.every(([k,v])=>/^(produits\/\d{4,18}|mouvements\/\d{4}-\d\d-\d\d|reglages\/mail)$/.test(k)&&v&&typeof v==='object'&&(!k.startsWith('produits/')||v.code===k.slice(9)&&typeof v.nom==='string'&&Number.isInteger(v.qte)&&v.qte>=0)))throw Error('format');await tx('readwrite',s=>{s.clear();for(const [k,v] of e)s.put(v,k)});changed();return e.filter(([k])=>k.startsWith('produits/')).length}}
+/* Google Sheet : après chaque changement, tout le stock (sans les photos) est envoyé au script de la personne.
+   L’adresse et la clé viennent du lien « Relier un téléphone » et restent sur ce téléphone, jamais dans le code du site. */
+{
+const lis=k=>{try{return JSON.parse(localStorage.getItem('drive.'+k))}catch{return null}},ecris=(k,v)=>v==null?localStorage.removeItem('drive.'+k):localStorage.setItem('drive.'+k,JSON.stringify(v))
+const bonne=l=>/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(l?.url)&&/^[a-f0-9]{64}$/.test(l?.cle)
+let timer,occupe=false,force=false,etat={},essai=0;const vus=new Set()
+const dire=x=>{etat=x;vus.forEach(f=>f(x))}
+const appel=async x=>{const l=lis('lien'),r=await fetch(l.url,{method:'POST',credentials:'omit',referrerPolicy:'no-referrer',signal:AbortSignal.timeout(45000),body:JSON.stringify({...x,cle:l.cle})}),j=await r.json();if(!j.ok)throw j;return j}
+const paquet=async()=>{const s=await window.sauvegarde.lire(),min=Date.now()-31*864e5,o={};for(const [k,v] of Object.entries(s.docs)){if(k.startsWith('mouvements/')&&new Date(k.slice(11))<min)continue;const {photo,...x}=v;o[k]=x}return o}
+async function envoyer(){clearTimeout(timer);if(!lis('lien')||occupe)return;if(lis('attente')==null)return dire({t:'ok',date:lis('date')})
+ if(!navigator.onLine)return dire({t:'attente'})
+ occupe=true;dire({t:'envoi'});const n=lis('attente')
+ try{const r=await appel({action:'ecrire',appareil:lis('appareil'),force,docs:await paquet()});force=false;essai=0;ecris('date',r.date);if(lis('attente')===n)ecris('attente',null);dire({t:'ok',date:r.date})}
+ catch(e){if(['autre','cle'].includes(e?.erreur))dire({t:e.erreur,produits:e.produits,date:e.date});else{dire({t:'attente',souci:navigator.onLine});timer=setTimeout(envoyer,Math.min(600000,15000*2**essai++))}}
+ occupe=false;if(etat.t==='ok'&&lis('attente')!=null)timer=setTimeout(envoyer,500)}
+window.drive={
+ change(){if(!lis('lien'))return;ecris('attente',Date.now()+Math.random());if(['autre','cle'].includes(etat.t)&&!force)return;if(!occupe)dire({t:'attente'});clearTimeout(timer);timer=setTimeout(envoyer,1500)},
+ suivre(f){vus.add(f);f(etat)},relie:()=>!!lis('lien'),envoyer(){ecris('attente',lis('attente')??Date.now());return envoyer()},
+ /* Lien reçu dans l’adresse : rendu à la page, qui demande confirmation. */
+ recu(){const m=location.hash.match(/^#drive=([\w-]+)$/);if(!m)return null;history.replaceState(null,'',location.pathname);try{const l=JSON.parse(atob(m[1].replaceAll('-','+').replaceAll('_','/')));return bonne(l)?l:null}catch{return null}},
+ relier(l){if(!bonne(l))return;ecris('lien',{url:l.url,cle:l.cle});if(!lis('appareil'))ecris('appareil',crypto.randomUUID());ecris('attente',Date.now());etat={};return envoyer()},
+ couper(){clearTimeout(timer);for(const k of ['lien','attente','date'])ecris(k,null);dire({})},
+ remplacer(){force=true;ecris('attente',Date.now());return envoyer()},
+ async reprendre(){const r=await appel({action:'lire'});if(!r.sauvegarde)throw 0;const ici=(await window.sauvegarde.lire()).docs,d=r.sauvegarde.docs;for(const k in d)if(ici[k]?.photo)d[k].photo=ici[k].photo;force=true;return window.sauvegarde.remettre(r.sauvegarde)}}
+addEventListener('online',envoyer);addEventListener('load',envoyer);document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyer()})
+}
 navigator.storage?.persist?.()
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')
 }

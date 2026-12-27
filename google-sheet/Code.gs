@@ -1,0 +1,126 @@
+/**
+ * Rayon conserves : reçoit le stock du téléphone et l'écrit dans ce classeur.
+ * Le script n'a accès qu'à ce classeur.
+ * @OnlyCurrentDoc
+ */
+const SITE = 'https://gg-74.github.io/rayon-conserves/'
+const CONSIGNES = {stop: 'Arrêter les commandes', baisse: 'Réduire les commandes', commander: 'À commander', date: 'Date courte, à écouler', info: 'À signaler'}
+const OPERATIONS = {entree: 'Entrée', sortie: 'Mise en rayon', perte: 'Perte', compte: 'Comptage', mail: 'Mail aux responsables'}
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Rayon conserves').addItem('Relier un téléphone', 'relier').addToUi()
+}
+
+/** Crée une nouvelle clé et affiche le lien à ouvrir sur le téléphone. L'ancien lien cesse de marcher. */
+function relier() {
+  const cle = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '')
+  PropertiesService.getScriptProperties().setProperty('cle', cle)
+  const lien = SITE + '#drive=' + Utilities.base64EncodeWebSafe(JSON.stringify({url: ScriptApp.getService().getUrl(), cle: cle})).replace(/=+$/, '')
+  const f = feuille('Connexion')
+  f.clear()
+  f.getRange(1, 1, 3, 1).setValues([['Ouvrez ce lien sur votre téléphone, dans Chrome :'], [lien], ['Ce lien est secret. Cet onglet disparaît dès que le téléphone est relié.']])
+  f.setColumnWidth(1, 700)
+  SpreadsheetApp.getActive().setActiveSheet(f)
+}
+
+function doGet() {
+  return ContentService.createTextOutput('Rayon conserves')
+}
+
+function doPost(e) {
+  let r
+  const verrou = LockService.getScriptLock()
+  try {
+    verrou.waitLock(20000)
+    r = traiter(JSON.parse(e.postData.contents))
+  } catch (x) {
+    r = {ok: false, erreur: 'interne'}
+  } finally {
+    verrou.releaseLock()
+  }
+  return ContentService.createTextOutput(JSON.stringify(r)).setMimeType(ContentService.MimeType.JSON)
+}
+
+function traiter(d) {
+  const props = PropertiesService.getScriptProperties()
+  const cle = props.getProperty('cle')
+  if (!cle || !d || d.cle !== cle) return {ok: false, erreur: 'cle'}
+  const garde = lireSauvegarde()
+  if (d.action === 'lire') return {ok: true, sauvegarde: garde}
+  if (d.action !== 'ecrire' || !d.docs || typeof d.docs !== 'object' || !d.appareil) return {ok: false, erreur: 'demande'}
+  const produits = [], jours = []
+  Object.keys(d.docs).forEach(k => {
+    if (k.indexOf('produits/') === 0) produits.push(d.docs[k])
+    if (k.indexOf('mouvements/') === 0) jours.push(d.docs[k])
+  })
+  const ancien = garde ? Object.keys(garde.docs).filter(k => k.indexOf('produits/') === 0).length : 0
+  if (!d.force && ancien) {
+    if (props.getProperty('appareil') !== d.appareil) return {ok: false, erreur: 'autre', produits: ancien, date: garde.date}
+  }
+  ecrireStock(produits)
+  ecrireHistorique(jours)
+  const date = new Date().toISOString()
+  ecrireSauvegarde({format: 'rayon-conserves-1', date: date, docs: d.docs})
+  props.setProperty('appareil', String(d.appareil))
+  const c = SpreadsheetApp.getActive().getSheetByName('Connexion')
+  if (c) SpreadsheetApp.getActive().deleteSheet(c)
+  return {ok: true, date: date, produits: produits.length}
+}
+
+function feuille(nom) {
+  const s = SpreadsheetApp.getActive()
+  return s.getSheetByName(nom) || s.insertSheet(nom)
+}
+
+/** Un texte qui commence comme une formule reste un texte. */
+function texte(v) {
+  v = String(v === undefined || v === null ? '' : v)
+  return /^[=+\-@']/.test(v) ? "'" + v : v
+}
+
+function tableau(f, titres, lignes) {
+  f.clearContents()
+  const n = titres.length
+  if (f.getMaxRows() < lignes.length + 1) f.insertRowsAfter(f.getMaxRows(), lignes.length + 1 - f.getMaxRows())
+  titres.forEach((t, i) => { if (t === 'Code-barres' || t === 'Jour') f.getRange(1, i + 1, lignes.length + 1, 1).setNumberFormat('@') })
+  f.getRange(1, 1, lignes.length + 1, n).setValues([titres].concat(lignes))
+  f.getRange(1, 1, 1, n).setFontWeight('bold').setBackground('#b3261b').setFontColor('#ffffff')
+  f.setFrozenRows(1)
+}
+
+function ecrireStock(produits) {
+  produits.sort((a, b) => String(a.nom).localeCompare(String(b.nom), 'fr'))
+  tableau(feuille('Stock'), ['Code-barres', 'Produit', 'Marque', 'Format', 'Emplacement', 'Quantité', 'Date la plus courte', 'Consigne', 'Précision', 'Modifié le'],
+    produits.map(p => [texte(p.code), texte(p.nom), texte(p.marque), texte(p.format), texte(p.place), Number(p.qte) || 0, p.date ? new Date(p.date + 'T12:00:00') : '', CONSIGNES[p.consigne] || '', texte(p.note), p.maj ? new Date(p.maj) : '']))
+}
+
+/** Les jours reçus sont réécrits ; les jours plus anciens déjà dans la feuille sont gardés. */
+function ecrireHistorique(jours) {
+  const f = feuille('Historique'), recus = {}
+  jours.forEach(j => { recus[j.jour] = true })
+  const vieux = f.getLastRow() > 1 ? f.getRange(2, 1, f.getLastRow() - 1, 7).getValues().filter(l => l[0] && !recus[String(l[0])]).map(l => l.map(v => typeof v === 'string' ? texte(v) : v)) : []
+  const neufs = []
+  jours.forEach(j => Object.keys(j.items || {}).forEach(k => {
+    const m = j.items[k], q = Number(m.n) || 0
+    neufs.push([j.jour, new Date(m.at), (OPERATIONS[m.op] || '') + (m.motif ? ' (' + m.motif + ')' : '') + (m.annule ? ', annulé' : ''), texte(m.nom), texte(m.code), m.op === 'mail' ? '' : m.op === 'sortie' || m.op === 'perte' ? -q : q, m.op === 'mail' ? '' : Number(m.apres) || 0])
+  }))
+  const lignes = neufs.concat(vieux).sort((a, b) => a[0] === b[0] ? new Date(b[1]) - new Date(a[1]) : a[0] < b[0] ? 1 : -1)
+  tableau(f, ['Jour', 'Heure', 'Opération', 'Produit', 'Code-barres', 'Boîtes', 'Reste'], lignes)
+  if (lignes.length) f.getRange(2, 2, lignes.length, 1).setNumberFormat('HH:mm')
+}
+
+/** Copie complète, découpée car une cellule contient au plus 50 000 caractères. */
+function ecrireSauvegarde(s) {
+  const f = feuille('Sauvegarde'), t = JSON.stringify(s), l = []
+  for (let i = 0; i < t.length; i += 40000) l.push(['|' + t.slice(i, i + 40000)])
+  f.clearContents()
+  if (f.getMaxRows() < l.length) f.insertRowsAfter(f.getMaxRows(), l.length - f.getMaxRows())
+  f.getRange(1, 1, l.length, 1).setNumberFormat('@').setValues(l)
+  f.hideSheet()
+}
+
+function lireSauvegarde() {
+  const f = SpreadsheetApp.getActive().getSheetByName('Sauvegarde')
+  if (!f || !f.getLastRow()) return null
+  return JSON.parse(f.getRange(1, 1, f.getLastRow(), 1).getValues().map(l => String(l[0]).slice(1)).join(''))
+}

@@ -68,7 +68,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 #toast[hidden]{display:none}#toast button{background:var(--pois);color:#2b1a05}#toast span{padding:9px 8px 9px 0}
 [hidden]{display:none!important}
 </style></head><body>
-<header><div><h1>Rayon conserves</h1><p id="sum" role="status">Lecture du stock…</p></div></header>
+<header><div><h1>Rayon conserves</h1><p id="sum" role="status">Lecture du stock…</p><p id="dr" role="status" hidden></p></div></header>
 <main id="main">
 <section id="v-stock">
  <div class="find"><input id="q" type="search" placeholder="Nom, marque ou code-barres" aria-label="Chercher un produit" autocomplete="off"></div>
@@ -88,6 +88,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 </section>
 <section id="v-hist" hidden><h2>Historique</h2><div id="hist"></div></section>
 <section id="v-plus" hidden>
+ <div class="block" id="driveBox"><h2>Google Drive</h2><div id="driveInfo"></div></div>
  <div class="block"><h2>Mes mails</h2>
  <label>Adresses de mes responsables<input id="setTo" type="text" inputmode="email" autocomplete="off" placeholder="nom@exemple.fr, autre@exemple.fr"></label>
  <label>Ma signature<input id="setSign" autocomplete="off" placeholder="Prénom, rayon conserves"></label>
@@ -95,7 +96,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
  <div class="block"><h2>Reprendre l’ancienne application</h2>
  <p>Dans l’ancienne application, ouvrez « Sauvegarde manuelle », téléchargez le fichier JSON, puis choisissez-le ici.</p>
  <label>Fichier de sauvegarde<input id="old" type="file" accept=".json,application/json"></label><div id="oldInfo" role="status"></div></div>
- <div class="block"><h2>Sauvegarde</h2><p>Votre stock n’existe que sur ce téléphone. Téléchargez une sauvegarde régulièrement et gardez-la ailleurs, par exemple dans Drive.</p><button class="pri wide" id="sauver" style="margin-bottom:14px">Télécharger une sauvegarde</button><label>Restaurer une sauvegarde<input id="rest" type="file" accept=".json,application/json"></label><div id="restInfo" role="status"></div></div>
+ <div class="block"><h2>Sauvegarde</h2><p>La sauvegarde contient tout le stock et les photos. Sans Google Drive relié, téléchargez-en une régulièrement : le stock n’existe que sur ce téléphone.</p><button class="pri wide" id="sauver" style="margin-bottom:14px">Télécharger une sauvegarde</button><label>Restaurer une sauvegarde<input id="rest" type="file" accept=".json,application/json"></label><div id="restInfo" role="status"></div></div>
  <div class="block" id="csvBox" hidden><h2>Exporter</h2><button class="wide" id="csv">Télécharger le stock (tableur)</button></div>
 </section>
 </main>
@@ -327,6 +328,21 @@ $('old').onchange=async e=>{const f=e.target.files[0],o=$('oldInfo');e.target.va
  }catch{o.innerHTML='<p class="note warn">Ce fichier n’est pas une sauvegarde de l’ancienne application.</p>'}}
 $('csv').onclick=()=>{const c=v=>{v=String(v??'');if(/^[=+\-@]/.test(v))v="'"+v;return '"'+v.replace(/"/g,'""')+'"'},t='\ufeff'+[['Code-barres','Produit','Marque','Format','Emplacement','Date la plus courte','Quantité','Consigne','Précision'],...list().map(p=>[p.code,p.nom,p.marque,p.format,p.place,fr(p.date),p.qte,CONS[p.consigne]?.[1]||'',p.note])].map(r=>r.map(c).join(';')).join('\r\n');dl.save({filename:'stock-conserves-'+day()+'.csv',data:t}).catch(x=>{if(x?.code!=='declined')toast('Téléchargement impossible ici. Essayez depuis un ordinateur.')})}
 
+/* Google Drive */
+const heure=d=>{const x=new Date(d);return (day(x)===day()?'':x.toLocaleDateString('fr-FR')+' à ')+x.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})}
+function drive2(e){const L=drive.relie(),i=$('driveInfo'),h=$('dr'),n=(e.produits||0)+' produit'+(e.produits>1?'s':'')
+ const T={ok:'Stock enregistré dans Drive'+(e.date?', '+heure(e.date):''),envoi:'Enregistrement dans Drive…',attente:e.souci?'Drive ne répond pas : nouvel essai automatique':'Drive : envoi dès que possible',autre:'Drive : choix à faire dans Réglages',cle:'Drive : lien à refaire'}[e.t]||''
+ h.hidden=!L;h.textContent=T
+ if(!L){i.innerHTML='<p class="note">Aucun Google Sheet relié. Dans votre Google Sheet, ouvrez le menu « Rayon conserves », puis « Relier un téléphone », et ouvrez ici le lien affiché.</p>';return}
+ const R='<button data-d="reprendre">Prendre le stock de Drive</button>'
+ i.innerHTML=e.t==='autre'?'<p class="note warn">Drive contient déjà un stock de '+n+', envoyé par un autre appareil'+(e.date?' ('+heure(e.date)+')':'')+'. Lequel faut-il garder ?</p><div class="row">'+R+'<button data-d="remplacer">Garder celui de ce téléphone</button></div>'
+  :e.t==='cle'?'<p class="note warn">Ce lien ne marche plus. Dans votre Google Sheet, refaites « Relier un téléphone ».</p><button class="wide" data-d="couper">Ne plus relier ce téléphone</button>'
+  :'<p>'+T+'.</p><p class="mut">Le stock part tout seul après chaque changement. Ce que vous modifiez dans le tableau n’est pas repris ici.</p><div class="row"><button data-d="envoyer">Enregistrer maintenant</button>'+R+'</div><button class="wide" data-d="couper" style="margin-top:8px">Ne plus relier ce téléphone</button>'}
+let sur='';$('driveInfo').onclick=async e=>{const b=e.target.closest('[data-d]'),k=b?.dataset.d;if(!k)return
+ if(k!=='envoyer'&&sur!==k){sur=k;b.textContent={reprendre:'Confirmer : remplacer le stock d’ici',remplacer:'Confirmer : remplacer celui de Drive',couper:'Confirmer'}[k];return}
+ sur='';b.disabled=true;try{const n=await drive[k]();if(k==='reprendre')toast(n+' produits repris depuis Drive')}catch{b.disabled=false;toast('Drive n’a pas répondu. Rien n’a été changé.')}}
+drive.suivre(drive2)
+const lien=drive.recu();if(lien){sheet=null;open(head('Relier Google Drive')+'<p>Votre stock et votre historique seront enregistrés automatiquement dans votre Google Sheet.</p><p class="note">N’acceptez que si ce lien vient de votre propre tableau.</p><button class="pri wide" id="lienOk">Relier ce téléphone</button>');$('lienOk').onclick=()=>{drive.relier(lien);dlg.close();go('plus')}}
 $('sauver').onclick=async()=>dl.save({filename:'sauvegarde-conserves-'+day()+'.json',data:JSON.stringify(await sauvegarde.lire())})
 $('rest').onchange=async e=>{const f=e.target.files[0],o=$('restInfo');e.target.value='';if(!f)return;let j;try{j=JSON.parse(await f.text())}catch{}
  o.innerHTML='<p class="note warn">Tout le stock de ce téléphone sera remplacé par la sauvegarde.</p><button class="wide" id="restGo">Remplacer mon stock</button>';$('restGo').onclick=async()=>{try{const n=await sauvegarde.remettre(j);o.innerHTML='<p class="note">'+n+' produits restaurés.</p>'}catch{o.innerHTML='<p class="note warn">Ce fichier n’est pas une sauvegarde de cette application. Rien n’a été changé.</p>'}}}
