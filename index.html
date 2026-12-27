@@ -23,6 +23,8 @@ button{min-height:44px;border:0;border-radius:10px;padding:9px 14px;font-weight:
 button:disabled{opacity:.5;cursor:default}
 :focus-visible{outline:3px solid var(--pois);outline-offset:2px}
 nav button{background:none;font-size:14px;letter-spacing:-.01em;padding:8px 0}
+nav button[data-n]{position:relative}nav button[data-n]::after{content:attr(data-n);position:absolute;top:-6px;right:2px;min-width:20px;padding:0 5px;border-radius:10px;background:var(--pois);color:#2b1a05;font-size:13px;line-height:20px;font-weight:700}
+#picks h3{margin:18px 0 0;font-size:16px}#picks h2{margin:0}
 nav [aria-current=page]{background:var(--red);color:#fff}
 .pri{background:var(--red);color:#fff}.wide{width:100%}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.row>button{flex:1 1 130px}
@@ -82,7 +84,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
  <label>Destinataires<input id="to" type="text" inputmode="email" autocomplete="off" placeholder="nom@exemple.fr, autre@exemple.fr"></label>
  <label>Objet<input id="subject"></label>
  <label>Message<textarea id="text"></textarea></label>
- <button class="wide" id="rewrite" hidden style="margin-bottom:10px">Réécrire le message d’après le stock</button>
+ <p class="note warn" id="ecart" role="status" hidden>Vous avez modifié ce texte, et il ne correspond plus aux produits cochés. Touchez « Réécrire » pour le mettre à jour.</p><button class="wide" id="rewrite" hidden style="margin-bottom:10px">Réécrire le message d’après le stock</button>
  <div class="row"><button class="pri" id="direct" style="flex-basis:100%" hidden>Envoyer le mail</button><button class="pri" id="gmail" hidden>Envoyer avec Gmail</button></div>
  <details id="autres"><summary style="padding:12px 0">Un problème d’envoi ?</summary><div class="row"><button class="pri" id="codes" style="flex-basis:100%">Partager avec les codes-barres</button><button id="mailto">Ouvrir ma messagerie</button><button id="copy">Copier le message</button></div></details>
  <p class="mut" id="mailnote" role="status" style="margin-top:12px"></p></div>
@@ -110,7 +112,7 @@ const $=i=>document.getElementById(i),dlg=$('dlg'),esc=v=>String(v??'').replace(
 const CONS={stop:['Arrêter les commandes','Arrêter les commandes pour le moment'],baisse:['Réduire les commandes','Réduire les commandes'],commander:['À commander','À commander'],date:['Date courte','Date courte, à écouler en priorité'],info:['À signaler','Pour information']}
 const OPS={entree:'Entrée',sortie:'Mise en rayon',perte:'Perte',compte:'Comptage'},MOTIFS=['Cassé ou abîmé','Périmé','Vol','Autre']
 const TABS={stock:'Stock',mail:'Message',hist:'Historique',plus:'Réglages'}
-let db=null,mcp=null,assets=null,dl=null,ready=false,prods=new Map(),days=new Map(),conf={to:'',sign:''},tab='stock',filter='tous',picked=null,edited=false,sheet=null,stream=null,loop=0,toastT
+let db=null,mcp=null,assets=null,dl=null,ready=false,prods=new Map(),days=new Map(),conf={to:'',sign:''},tab='stock',filter='tous',picked=null,choix=new Map(),edited=false,sheet=null,stream=null,loop=0,toastT
 const p2=n=>String(n).padStart(2,'0'),day=(d=new Date())=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())
 const fr=d=>d?d.split('-').reverse().join('/'):'',boites=n=>n+' boîte'+(Math.abs(n)>1?'s':'')
 const plain=t=>String(t).toLowerCase().replaceAll('œ','oe').normalize('NFD').replace(/[\u0300-\u036f]/g,'')
@@ -168,6 +170,7 @@ function go(t){tab=t;for(const k in TABS)$('v-'+k).hidden=k!==t;$('tabs').innerH
 function draw(){
  const all=list(),sig=all.filter(p=>p.consigne)
  if(ready)$('sum').textContent=all.length?`${boites(all.reduce((n,p)=>n+p.qte,0))} · ${all.length} produit${all.length>1?'s':''} · ${sig.length} à signaler`:'Aucun produit pour le moment'
+ const m=$('tabs').querySelector('[data-t=mail]'),att=sig.filter(p=>!p.signale).length;if(m)if(att){m.dataset.n=att;m.setAttribute('aria-label','Message, '+att+' à envoyer')}else{delete m.dataset.n;m.removeAttribute('aria-label')}
  if(tab==='stock')drawStock(all);if(tab==='mail')drawMail(sig);if(tab==='hist')drawHist()}
 const FIL={tous:['Tous',()=>1],signal:['À signaler',p=>p.consigne],zero:['Rupture',p=>!p.qte],date:['Dates sous 30 jours',p=>p.qte&&p.date&&p.date<=dans30()]}
 function drawStock(all){
@@ -204,15 +207,15 @@ const moveOf=(p,r)=>({op,n:op==='compte'?r-p.qte:+$('n').value,apres:r,...(op===
 function product(c){const p=prods.get(c);if(!p)return
  sheet={type:'prod',c};open(`${head(p.nom)}<div class="big">${pic(p)}<div><p>${esc([p.marque,p.format].filter(Boolean).join(' · '))||'<span class="mut">Marque non renseignée</span>'}<br><span class="mut">${esc(p.code)}</span></p>${p.place?`<p>Emplacement : ${esc(p.place)}</p>`:''}${p.date?`<p>Date la plus courte : ${fr(p.date)}</p>`:''}</div></div>
  ${OPFORM}${!p.photo&&surWeb(c)?'<button class="wide" id="web" style="margin-top:10px">Compléter la fiche depuis Internet</button>':''}
- <form id="fCons" style="margin-top:26px"><h2>Consigne pour mes responsables</h2><label>Que faut-il leur dire ?<select id="cons"><option value="">Rien à signaler</option>${Object.entries(CONS).map(([k,[,t]])=>`<option value="${k}"${k===p.consigne?' selected':''}>${t}</option>`).join('')}</select></label><label>Précision (facultatif)<input id="note" maxlength="300" value="${esc(p.note)}"></label>${p.signale?`<p class="mut">Déjà signalé le ${new Date(p.signale).toLocaleDateString('fr-FR')}</p>`:''}<div class="row"><button>Enregistrer la consigne</button><button type="button" id="toMail">Préparer le mail</button></div></form>
+ <form id="fCons" style="margin-top:26px"><h2>Consigne pour mes responsables</h2><label>Que faut-il leur dire ?<select id="cons"><option value="">Rien à signaler</option>${Object.entries(CONS).map(([k,[,t]])=>`<option value="${k}"${k===p.consigne?' selected':''}>${t}</option>`).join('')}</select></label><label>Précision (facultatif)<input id="note" maxlength="300" value="${esc(p.note)}"></label>${p.signale?`<p class="mut">Déjà signalé le ${new Date(p.signale).toLocaleDateString('fr-FR')}</p>`:''}<div class="row"><button>${p.consigne?'Enregistrer la consigne':'Ajouter au prochain mail'}</button><button type="button" id="toMail">Voir le mail</button></div></form>
  <details id="det" style="margin-top:22px"><summary style="padding:10px 0;font-weight:600">Modifier ou supprimer la fiche</summary><form id="fEdit"><div class="auto" id="auto" role="status"></div>${fields(p)}<div class="row"><button>Enregistrer la fiche</button><button type="button" id="del">Supprimer le produit</button></div></form></details>`)
  const calc=bindOp(p)
  const save=(x,m,msg,b)=>{if(b)b.disabled=true;return store({...prods.get(c),...x},m).then(r=>{product(c);toast(msg,'Annuler',()=>{undo(c,r);dlg.close()})},()=>{if(b)b.disabled=false})}
  $('fOp').onsubmit=e=>{e.preventDefault();const r=calc();if(r<0)return;save({qte:r},moveOf(p,r),'Stock mis à jour : '+boites(r),$('opGo'))}
  const cons=()=>{const k=$('cons').value,note=k?$('note').value.trim():'';return k===p.consigne&&note===(p.note||'')?null:{consigne:k,note,signale:0}}
- $('fCons').onsubmit=e=>{e.preventDefault();const x=cons();if(x)save(x,null,'Consigne enregistrée',e.submitter);else toast('Consigne déjà enregistrée')}
+ $('fCons').onsubmit=e=>{e.preventDefault();const x=cons();if(!x)return toast(p.signale?'Déjà signalé. Pour le renvoyer, touchez « Voir le mail ».':p.consigne?'Déjà dans le prochain mail.':'Choisissez d’abord une consigne.');choix.delete(c);const n=list().filter(q=>q.code!==c&&q.consigne&&!q.signale).length+1;save(x,null,x.consigne?'Ajouté au mail : '+n+' en attente':'Consigne retirée',e.submitter)}
  $('toMail').onclick=async()=>{if(!$('cons').value)return toast('Choisissez d’abord une consigne.');const x=cons();if(x)try{await store({...prods.get(c),...x})}catch{return}
-  picked=new Set([c]);edited=false;dlg.close();go('mail')}
+  choix.set(c,true);dlg.close();go('mail')}
  let trouve=null;if($('web'))$('web').onclick=()=>{$('det').open=true;trouve=auto(c,$('auto'),{nom:'fNom',marque:'fMarque',format:'fFormat'},true);$('det').scrollIntoView({block:'start'})}
  $('fEdit').onsubmit=e=>{e.preventDefault();const f=readFields();if(!f.nom)return toast('Indiquez le nom du produit.');save(f,null,'Fiche enregistrée',e.submitter).then(()=>trouve?.then(x=>photo(c,x)))}
  let sure=false;$('del').onclick=e=>{if(!sure){sure=true;e.target.textContent='Confirmer la suppression';return}
@@ -293,15 +296,23 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream){st
 const poids=f=>{const m=String(f||'').trim().match(/^(\d+(?:[.,]\d+)?)\s*(kg|grams?|grammes?|g)$/i);if(!m)return f||'';let n=+m[1].replace(',','.'),k=/^kg$/i.test(m[2]);if(k&&n<1){n=Math.round(n*1000);k=false}return String(n).replace('.',',')+(k?' kg':' g')}
 function compose(ps){const groups=Object.keys(CONS).map(k=>[k,ps.filter(p=>p.consigne===k)]).filter(g=>g[1].length)
  const line=p=>[p.nom.trim(),[p.marque,poids(p.format)].filter(Boolean).join(' · '),'En stock : '+boites(p.qte),p.date&&'Date la plus courte : '+fr(p.date),p.note&&'Précision : '+p.note,'Code-barres : '+p.code].filter(Boolean).join('\n')
- return [ps.length===1?'Rayon conserves : '+CONS[ps[0].consigne][0].toLowerCase()+' – '+ps[0].nom:'Rayon conserves : '+ps.length+' produits à signaler',
+ return [ps.length===1?'Rayon conserves : '+CONS[ps[0].consigne][0].toLowerCase()+' – '+ps[0].nom:'Rayon conserves, '+fr(day())+' : '+ps.length+' produits à signaler',
  'Bonjour,\n\nVoici le point du rayon conserves au '+fr(day())+'.\n\n'+groups.map(([k,g])=>CONS[k][1]+' :\n\n'+g.map(line).join('\n\n')).join('\n\n')+'\n\nCordialement'+(conf.sign?',\n'+conf.sign:'')]}
-function drawMail(sig){if(!picked)picked=new Set(sig.filter(p=>!p.signale).map(p=>p.code))
- $('picks').innerHTML=!ready?'':sig.map(p=>`<label class="chk"><input type="checkbox" id="k${esc(p.code)}" data-k="${esc(p.code)}"${picked.has(p.code)?' checked':''}><span><b>${esc(p.nom)}</b>${p.marque?' · '+esc(p.marque):''} · ${boites(p.qte)}<br><span class="tag ${esc(p.consigne)}">${CONS[p.consigne]?.[0]||''}</span>${p.signale?' '+`<span class="tag fait">Signalé le ${new Date(p.signale).toLocaleDateString('fr-FR')}</span>`:''}</span></label>`).join('')||'<p class="note">Aucun produit à signaler. Ouvrez un produit dans Stock et choisissez une consigne, par exemple « Arrêter les commandes ».</p>'
+/* Les consignes s’accumulent dans « À envoyer » jusqu’au mail ; ce qui est déjà signalé n’est pas renvoyé, sauf si on le coche. */
+let vieuxOuverts=false
+function drawMail(sig){picked=new Set(sig.filter(p=>choix.get(p.code)??!p.signale).map(p=>p.code))
+ const box=p=>`<label class="chk"><input type="checkbox" id="k${esc(p.code)}" data-k="${esc(p.code)}"${picked.has(p.code)?' checked':''}><span><b>${esc(p.nom)}</b>${p.marque?' · '+esc(p.marque):''} · ${boites(p.qte)}${p.note?'<br><span class="mut">'+esc(p.note)+'</span>':''}${p.signale?`<br><span class="tag ${esc(p.consigne)}">${CONS[p.consigne]?.[0]||''}</span> <span class="tag fait">Signalé le ${new Date(p.signale).toLocaleDateString('fr-FR')}</span>`:''}</span></label>`
+ const att=sig.filter(p=>!p.signale),vieux=sig.filter(p=>p.signale);if(vieux.some(p=>picked.has(p.code)))vieuxOuverts=true
+ $('picks').innerHTML=!ready?'':(att.length?`<h2>À envoyer : ${att.length} produit${att.length>1?'s':''}</h2>`+Object.keys(CONS).map(k=>[k,att.filter(p=>p.consigne===k)]).filter(g=>g[1].length).map(([k,g])=>`<h3><span class="tag ${k}">${CONS[k][0]}</span></h3>`+g.map(box).join('')).join(''):'<p class="note">Rien en attente. Dans la fiche d’un produit, choisissez une consigne, par exemple « Arrêter les commandes » : il s’ajoute ici jusqu’à votre prochain mail.</p>')
+  +(vieux.length?`<details id="vieux"${vieuxOuverts?' open':''}><summary style="padding:14px 0;font-weight:600">Déjà signalés : ${vieux.length}</summary>${vieux.map(box).join('')}</details>`:'')
+ if($('vieux'))$('vieux').ontoggle=e=>{vieuxOuverts=e.target.open}
  const ps=sig.filter(p=>picked.has(p.code));$('compose').hidden=!ps.length&&!edited
- if(!edited&&ps.length)[$('subject').value,$('text').value]=compose(ps)
+ if(!edited&&ps.length)[$('subject').value,$('text').value]=compose(ps);ecart(ps)
  if(!$('to').value)$('to').value=conf.to;$('rewrite').hidden=!edited;const D=!!window.drive?.relie();$('direct').hidden=!D;$('codes').className=D?'':'pri';if(D!==autres){autres=D;$('autres').open=!D;$('autres').firstElementChild.hidden=!D}calme()}
+/* Un texte retouché n’est jamais remplacé tout seul : on prévient s’il ne correspond plus aux produits cochés. */
+const ecart=ps=>{$('ecart').hidden=!edited||list().every(p=>!p.consigne||ps.includes(p)===$('text').value.includes(p.code))}
 function mail(){const to=mails($('to').value),bad=to.find(m=>!okMail(m));if(bad||!to.length){toast(bad?'Adresse à vérifier : '+bad:'Indiquez au moins un destinataire.');$('to').focus();return null}return {to,subject:$('subject').value.trim(),body:$('text').value}}
-function mark(via,to){const cs=[...picked].filter(c=>prods.get(c)?.consigne);const produits=cs.map(c=>{const p=prods.get(c);return {code:c,nom:p.nom,marque:p.marque||'',consigne:p.consigne,note:p.note||'',qte:p.qte}});write(async()=>{for(const c of cs)await db.doc('produits/'+c).update({signale:Date.now()});await log({op:'mail',nom:produits.map(p=>p.nom).join(', '),produits,via,to:to.join(', ')})}).then(()=>{picked=null;edited=false;draw()},failed)}
+function mark(via,to){const cs=[...picked].filter(c=>prods.get(c)?.consigne);const produits=cs.map(c=>{const p=prods.get(c);return {code:c,nom:p.nom,marque:p.marque||'',consigne:p.consigne,note:p.note||'',qte:p.qte}});write(async()=>{for(const c of cs)await db.doc('produits/'+c).update({signale:Date.now()});await log({op:'mail',nom:produits.map(p=>p.nom).join(', '),produits,via,to:to.join(', ')})}).then(()=>{choix.clear();vieuxOuverts=edited=false;draw()},failed)}
 $('gmail').onclick=async e=>{const m=mail(),b=e.currentTarget;if(!m)return;b.disabled=true;b.textContent='Envoi…';$('mailnote').textContent=''
  try{await mcp.callTool('Gmail','send_message',m);$('mailnote').textContent='Mail envoyé à '+m.to.join(', ')+'.';mark('Gmail',m.to)}
  catch(x){$('mailnote').textContent=['needs_reauth','server_not_connected','not_in_manifest','not_granted'].includes(x?.code)?'Gmail n’est pas accessible ici : rien n’a été envoyé. Copiez le message ou ouvrez votre messagerie.':'L’envoi n’est pas confirmé. Regardez vos messages envoyés dans Gmail avant de recommencer.'}
@@ -340,9 +351,9 @@ $('codes').onclick=async e=>{const b=e.currentTarget,ps=list().filter(p=>p.consi
 const askSent=(via,to)=>toast('Mail envoyé ?','Oui, le noter',()=>mark(via,to))
 $('mailto').onclick=()=>{const m=mail();if(!m)return;const a=document.createElement('a');a.href='mailto:'+m.to.map(encodeURIComponent).join(',')+'?subject='+encodeURIComponent(m.subject)+'&body='+encodeURIComponent(m.body.replace(/\n/g,'\r\n'));document.body.append(a);a.click();a.remove();$('mailnote').textContent='Si rien ne s’ouvre, utilisez « Copier le message ».';askSent('messagerie',m.to)}
 $('copy').onclick=()=>{const t=$('subject').value+'\n\n'+$('text').value;const no=()=>{$('text').focus();$('text').select();toast('Copie refusée : le message est sélectionné, copiez-le à la main.')};try{navigator.clipboard.writeText(t).then(()=>askSent('copie',mails($('to').value)),no)}catch{no()}}
-$('text').oninput=$('subject').oninput=()=>{edited=true;$('rewrite').hidden=false;calme()};$('to').addEventListener('input',()=>calme())
+$('text').oninput=$('subject').oninput=()=>{edited=true;$('rewrite').hidden=false;calme();ecart(list().filter(p=>p.consigne&&picked?.has(p.code)))};$('to').addEventListener('input',()=>calme())
 $('rewrite').onclick=()=>{edited=false;draw()}
-$('picks').onchange=e=>{const c=e.target.dataset.k;if(c){e.target.checked?picked.add(c):picked.delete(c);const ps=list().filter(p=>p.consigne&&picked.has(p.code));if(!edited&&ps.length)[$('subject').value,$('text').value]=compose(ps);$('compose').hidden=!ps.length&&!edited}}
+$('picks').onchange=e=>{const c=e.target.dataset.k;if(c){choix.set(c,e.target.checked);e.target.checked?picked.add(c):picked.delete(c);const ps=list().filter(p=>p.consigne&&picked.has(p.code));if(!edited&&ps.length)[$('subject').value,$('text').value]=compose(ps);$('compose').hidden=!ps.length&&!edited;calme();ecart(ps)}}
 
 /* Historique */
 function drawHist(){const rows=[...days.values()].sort((a,b)=>a.jour<b.jour?1:-1).map(d=>{const it=Object.values(d.items||{}).sort((a,b)=>b.at-a.at);return `<div class="block"><h2>${new Date(d.jour+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</h2>${it.map(m=>{const s=m.op==='entree'?'+'+m.n:m.op==='compte'?(m.n>0?'+':'')+m.n:m.op==='mail'?'Mail':'−'+m.n;return `<div class="mv${m.annule?' off':''}"><span class="num">${esc(s).replace('-','−')}</span><span>${m.produits?m.produits.map(p=>`<b>${esc(p.nom)}</b> : ${esc((CONS[p.consigne]?.[1]||'').toLowerCase())}`).join('<br>'):`<b>${esc(m.nom)}</b>`}<br><span class="mut">${new Date(m.at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})} · ${m.op==='mail'?'Responsables prévenus'+(m.to?' : '+esc(m.to):''):esc(OPS[m.op]||'')+(m.motif?' ('+esc(m.motif.toLowerCase())+')':'')+' · reste '+boites(+m.apres)}${m.annule?' · annulé':''}</span></span></div>`}).join('')}</div>`})
