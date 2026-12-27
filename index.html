@@ -83,7 +83,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
  <label>Objet<input id="subject"></label>
  <label>Message<textarea id="text"></textarea></label>
  <button class="wide" id="rewrite" hidden style="margin-bottom:10px">Réécrire le message d’après le stock</button>
- <div class="row"><button class="pri" id="codes" style="flex-basis:100%">Envoyer avec les codes-barres</button><button class="pri" id="gmail" hidden>Envoyer avec Gmail</button><button id="mailto">Ouvrir ma messagerie</button><button id="copy">Copier le message</button></div>
+ <div class="row"><button class="pri" id="direct" style="flex-basis:100%" hidden>Envoyer le mail</button><button class="pri" id="codes" style="flex-basis:100%">Partager avec les codes-barres</button><button class="pri" id="gmail" hidden>Envoyer avec Gmail</button><button id="mailto">Ouvrir ma messagerie</button><button id="copy">Copier le message</button></div>
  <p class="mut" id="mailnote" role="status" style="margin-top:12px"></p></div>
 </section>
 <section id="v-hist" hidden><h2>Historique</h2><div id="hist"></div></section>
@@ -296,7 +296,7 @@ function drawMail(sig){if(!picked)picked=new Set(sig.filter(p=>!p.signale).map(p
  $('picks').innerHTML=!ready?'':sig.map(p=>`<label class="chk"><input type="checkbox" id="k${esc(p.code)}" data-k="${esc(p.code)}"${picked.has(p.code)?' checked':''}><span><b>${esc(p.nom)}</b>${p.marque?' · '+esc(p.marque):''} · ${boites(p.qte)}<br><span class="tag ${esc(p.consigne)}">${CONS[p.consigne]?.[0]||''}</span>${p.signale?` <small>signalé le ${new Date(p.signale).toLocaleDateString('fr-FR')}</small>`:''}</span></label>`).join('')||'<p class="note">Aucun produit à signaler. Ouvrez un produit dans Stock et choisissez une consigne, par exemple « Arrêter les commandes ».</p>'
  const ps=sig.filter(p=>picked.has(p.code));$('compose').hidden=!ps.length&&!edited
  if(!edited&&ps.length)[$('subject').value,$('text').value]=compose(ps)
- if(!$('to').value)$('to').value=conf.to;$('rewrite').hidden=!edited}
+ if(!$('to').value)$('to').value=conf.to;$('rewrite').hidden=!edited;const D=!!window.drive?.relie();$('direct').hidden=!D;$('codes').className=D?'':'pri';calme()}
 function mail(){const to=mails($('to').value),bad=to.find(m=>!okMail(m));if(bad||!to.length){toast(bad?'Adresse à vérifier : '+bad:'Indiquez au moins un destinataire.');$('to').focus();return null}return {to,subject:$('subject').value.trim(),body:$('text').value}}
 function mark(via,to){const cs=[...picked].filter(c=>prods.get(c)?.consigne);write(async()=>{for(const c of cs)await db.doc('produits/'+c).update({signale:Date.now()});await log({op:'mail',nom:cs.map(c=>prods.get(c).nom).join(', '),via,to:to.join(', ')})}).then(()=>{picked=null;edited=false;draw()},failed)}
 $('gmail').onclick=async e=>{const m=mail(),b=e.currentTarget;if(!m)return;b.disabled=true;b.textContent='Envoi…';$('mailnote').textContent=''
@@ -314,6 +314,17 @@ function planche(ps){const L=800,H=330,v=document.createElement('canvas'),g=v.ge
   for(let j=0;j<b.length;j++)if(b[j]==='1')g.fillRect(x+j*e,y+112,e,146)
   g.textAlign='center';mot(p.code+(b?'':' (code non scannable)'),L/2,b?y+290:y+190,'600 30px',L-60);if(i<ps.length-1){g.fillStyle='#ccc';g.fillRect(0,y+H-2,L,2)}})
  return new Promise((ok,no)=>v.toBlob(x=>x?ok(x):no(),'image/png'))}
+/* Envoi direct par le script Google de la personne : relecture à l’écran, puis confirmation. */
+let pret='',envoi={}
+const petit=c=>{const b=barres(c),e=6,v=document.createElement('canvas'),g=v.getContext('2d');v.width=678;v.height=200;g.fillStyle='#fff';g.fillRect(0,0,678,200);g.fillStyle='#000';const x=Math.round((678-b.length*e)/2/2)*2;for(let j=0;j<b.length;j++)if(b[j]==='1')g.fillRect(x+j*e,8,e,146);g.font='600 28px Arial,sans-serif';g.textAlign='center';g.fillText(c,339,188);return v.toDataURL('image/png').split(',')[1]}
+const calme=()=>{pret='';$('direct').textContent='Envoyer le mail'}
+$('direct').onclick=async e=>{const b=e.currentTarget,m=mail();if(!m)return;if(!m.subject)return toast('Indiquez l’objet du mail.')
+ const ps=list().filter(p=>p.consigne&&picked?.has(p.code)&&barres(p.code));if(ps.length>40)return toast('40 produits au maximum par mail. Décochez-en quelques-uns.');if(m.to.length>10)return toast('10 adresses au maximum.')
+ const cle=JSON.stringify([m,ps.map(p=>p.code)]);if(pret!==cle){pret=cle;b.textContent='Confirmer l’envoi à '+(m.to.length>1?m.to.length+' personnes':m.to[0]);$('mailnote').textContent='Relisez le message. '+(ps.length?'Le code-barres sera placé sous chaque produit.':'');return}
+ if(envoi.cle!==cle)envoi={cle,id:crypto.randomUUID()}
+ b.disabled=true;b.textContent='Envoi…';try{await drive.mail({id:envoi.id,a:m.to,objet:m.subject,texte:m.body,codes:ps.map(p=>({code:p.code,nom:p.nom,png:petit(p.code)}))});envoi={};$('mailnote').textContent='Mail envoyé à '+m.to.join(', ')+'.';toast('Mail envoyé');mark('Google',m.to)}
+ catch(x){$('mailnote').textContent={cle:'Rien n’a été envoyé : le lien avec Google ne marche plus. Refaites « Relier un téléphone » dans votre tableau.',quota:'Rien n’a été envoyé : la limite de mails du jour est atteinte.',mail:'Rien n’a été envoyé : vérifiez les adresses et l’objet.'}[x?.erreur]||'Envoi non confirmé. Touchez à nouveau « Envoyer le mail » : il ne partira pas deux fois.'}
+ b.disabled=false;calme()}
 const partage=()=>{try{return !!navigator.canShare?.({files:[new File([''],'a.png',{type:'image/png'})]})}catch{return false}}
 if(!partage())$('codes').textContent='Télécharger les codes-barres'
 $('codes').onclick=async e=>{const b=e.currentTarget,ps=list().filter(p=>p.consigne&&picked?.has(p.code));if(!ps.length)return toast('Cochez au moins un produit.')
@@ -326,7 +337,7 @@ $('codes').onclick=async e=>{const b=e.currentTarget,ps=list().filter(p=>p.consi
 const askSent=(via,to)=>toast('Mail envoyé ?','Oui, le noter',()=>mark(via,to))
 $('mailto').onclick=()=>{const m=mail();if(!m)return;const a=document.createElement('a');a.href='mailto:'+m.to.map(encodeURIComponent).join(',')+'?subject='+encodeURIComponent(m.subject)+'&body='+encodeURIComponent(m.body.replace(/\n/g,'\r\n'));document.body.append(a);a.click();a.remove();$('mailnote').textContent='Si rien ne s’ouvre, utilisez « Copier le message ».';askSent('messagerie',m.to)}
 $('copy').onclick=()=>{const t=$('subject').value+'\n\n'+$('text').value;const no=()=>{$('text').focus();$('text').select();toast('Copie refusée : le message est sélectionné, copiez-le à la main.')};try{navigator.clipboard.writeText(t).then(()=>askSent('copie',mails($('to').value)),no)}catch{no()}}
-$('text').oninput=$('subject').oninput=()=>{edited=true;$('rewrite').hidden=false}
+$('text').oninput=$('subject').oninput=()=>{edited=true;$('rewrite').hidden=false;calme()};$('to').addEventListener('input',()=>calme())
 $('rewrite').onclick=()=>{edited=false;draw()}
 $('picks').onchange=e=>{const c=e.target.dataset.k;if(c){e.target.checked?picked.add(c):picked.delete(c);const ps=list().filter(p=>p.consigne&&picked.has(p.code));if(!edited&&ps.length)[$('subject').value,$('text').value]=compose(ps);$('compose').hidden=!ps.length&&!edited}}
 

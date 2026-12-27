@@ -75,6 +75,7 @@ async function envoyer(){clearTimeout(timer);if(!lis('lien')||occupe)return;if(l
 window.drive={
  change(){if(!lis('lien'))return;ecris('attente',Date.now()+Math.random());if(['autre','cle'].includes(etat.t)&&!force)return;if(!occupe)dire({t:'attente'});clearTimeout(timer);timer=setTimeout(envoyer,1500)},
  suivre(f){vus.add(f);f(etat)},relie:()=>!!lis('lien'),envoyer(){ecris('attente',lis('attente')??Date.now());return envoyer()},
+ mail:x=>appel({action:'mail',...x}),
  /* Lien reçu dans l’adresse : rendu à la page, qui demande confirmation. */
  recu(){const m=location.hash.match(/^#drive=([\w-]+)$/);if(!m)return null;history.replaceState(null,'',location.pathname);try{const l=JSON.parse(atob(m[1].replaceAll('-','+').replaceAll('_','/')));return bonne(l)?l:null}catch{return null}},
  relier(l){if(!bonne(l))return;ecris('lien',{url:l.url,cle:l.cle});if(!lis('appareil'))ecris('appareil',crypto.randomUUID());ecris('attente',Date.now());etat={};return envoyer()},
