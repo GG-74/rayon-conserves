@@ -13,9 +13,11 @@ function onOpen() {
 
 /** Crée une nouvelle clé et affiche le lien à ouvrir sur le téléphone. L'ancien lien cesse de marcher. */
 function relier() {
+  const url = PropertiesService.getScriptProperties().getProperty('url')
+  if (!url) throw new Error('Ouvrez une fois l’adresse de l’application Web, puis recommencez.')
   const cle = (Utilities.getUuid() + Utilities.getUuid()).replace(/-/g, '')
   PropertiesService.getScriptProperties().setProperty('cle', cle)
-  const lien = SITE + '#drive=' + Utilities.base64EncodeWebSafe(JSON.stringify({url: ScriptApp.getService().getUrl(), cle: cle})).replace(/=+$/, '')
+  const lien = SITE + '#drive=' + Utilities.base64EncodeWebSafe(JSON.stringify({url: url, cle: cle})).replace(/=+$/, '')
   const f = feuille('Connexion')
   f.clear()
   f.getRange(1, 1, 3, 1).setValues([['Ouvrez ce lien sur votre téléphone, dans Chrome :'], [lien], ['Ce lien est secret. Cet onglet disparaît dès que le téléphone est relié.']])
@@ -23,7 +25,10 @@ function relier() {
   SpreadsheetApp.getActive().setActiveSheet(f)
 }
 
+/** Seule une vraie visite connaît l'adresse publiée (/exec) : on la note pour relier(). */
 function doGet() {
+  const url = ScriptApp.getService().getUrl()
+  if (/\/exec$/.test(url)) PropertiesService.getScriptProperties().setProperty('url', url)
   return ContentService.createTextOutput('Rayon conserves')
 }
 

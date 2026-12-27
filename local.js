@@ -69,5 +69,7 @@ window.drive={
 addEventListener('online',envoyer);addEventListener('load',envoyer);document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyer()})
 }
 navigator.storage?.persist?.()
-if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js')
+if('serviceWorker'in navigator){navigator.serviceWorker.register('sw.js')
+ /* Nouvelle version prête : on recharge, sauf au milieu d'une saisie. */
+ let avant=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',()=>{if(avant&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('input,textarea,select'))location.reload();avant=true})}
 }
