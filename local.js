@@ -69,20 +69,22 @@ const paquet=async()=>{const s=await window.sauvegarde.lire(),min=Date.now()-31*
 async function envoyer(){clearTimeout(timer);if(!lis('lien')||occupe)return;if(lis('attente')==null)return dire({t:'ok',date:lis('date')})
  if(!navigator.onLine)return dire({t:'attente'})
  occupe=true;dire({t:'envoi'});const n=lis('attente')
- try{const r=await appel({action:'ecrire',appareil:lis('appareil'),force,docs:await paquet()});force=false;essai=0;ecris('date',r.date);if(lis('attente')===n)ecris('attente',null);dire({t:'ok',date:r.date})}
+ try{const r=await appel({action:'ecrire',appareil:lis('appareil'),force,docs:await paquet()});force=false;essai=0;ecris('date',r.date);ecris('nouveaux',r.nouveaux||null);if(lis('attente')===n)ecris('attente',null);dire({t:'ok',date:r.date})}
  catch(e){if(['autre','cle'].includes(e?.erreur))dire({t:e.erreur,produits:e.produits,date:e.date});else{dire({t:'attente',souci:navigator.onLine});timer=setTimeout(envoyer,Math.min(600000,15000*2**essai++))}}
  occupe=false;if(etat.t==='ok'&&lis('attente')!=null)timer=setTimeout(envoyer,500)}
 window.drive={
  change(){if(!lis('lien'))return;ecris('attente',Date.now()+Math.random());if(['autre','cle'].includes(etat.t)&&!force)return;if(!occupe)dire({t:'attente'});clearTimeout(timer);timer=setTimeout(envoyer,1500)},
  suivre(f){vus.add(f);f(etat)},relie:()=>!!lis('lien'),envoyer(){ecris('attente',lis('attente')??Date.now());return envoyer()},
  mail:x=>appel({action:'mail',...x}),
+ /* Produits préparés dans l’onglet « À importer » du tableau. */
+ nouveaux:()=>lis('lien')&&lis('nouveaux')||0,importer:async()=>(await appel({action:'importer'})).produits,importe:()=>ecris('nouveaux',null),
  /* Lien reçu dans l’adresse : rendu à la page, qui demande confirmation. */
  recu(){const m=location.hash.match(/^#drive=([\w-]+)$/);if(!m)return null;history.replaceState(null,'',location.pathname);try{const l=JSON.parse(atob(m[1].replaceAll('-','+').replaceAll('_','/')));return bonne(l)?l:null}catch{return null}},
  relier(l){if(!bonne(l))return;ecris('lien',{url:l.url,cle:l.cle});if(!lis('appareil'))ecris('appareil',crypto.randomUUID());ecris('attente',Date.now());etat={};return envoyer()},
- couper(){clearTimeout(timer);for(const k of ['lien','attente','date'])ecris(k,null);dire({})},
+ couper(){clearTimeout(timer);for(const k of ['lien','attente','date','nouveaux'])ecris(k,null);dire({})},
  remplacer(){force=true;ecris('attente',Date.now());return envoyer()},
  async reprendre(){const r=await appel({action:'lire'});if(!r.sauvegarde)throw 0;const ici=(await window.sauvegarde.lire()).docs,d=r.sauvegarde.docs;for(const k in d)if(ici[k]?.photo)d[k].photo=ici[k].photo;force=true;return window.sauvegarde.remettre(r.sauvegarde)}}
-addEventListener('online',envoyer);addEventListener('load',()=>{/* Nouvelles colonnes du tableau : un envoi complet, une seule fois. */if(lis('lien')&&lis('colonnes')!==2){ecris('colonnes',2);ecris('attente',lis('attente')??Date.now())}envoyer()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyer()})
+addEventListener('online',envoyer);addEventListener('load',()=>{/* Nouvelles colonnes du tableau : un envoi complet, une seule fois. */if(lis('lien')&&lis('colonnes')!==3){ecris('colonnes',3);ecris('attente',lis('attente')??Date.now())}envoyer()});document.addEventListener('visibilitychange',()=>{if(!document.hidden)envoyer()})
 }
 navigator.storage?.persist?.()
 if('serviceWorker'in navigator){navigator.serviceWorker.register('sw.js')
