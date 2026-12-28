@@ -6,7 +6,7 @@
  */
 const SITE = 'https://gg-74.github.io/rayon-conserves/'
 const CONSIGNES = {stop: 'Arrêter les commandes', baisse: 'Réduire les commandes', commander: 'À commander', date: 'Date courte, à écouler', info: 'À signaler'}
-const OPERATIONS = {entree: 'Entrée', sortie: 'Mise en rayon', perte: 'Perte', compte: 'Comptage', mail: 'Mail aux responsables', import: 'Ajout depuis Drive'}
+const OPERATIONS = {entree: 'Entrée', sortie: 'Mise en rayon', perte: 'Casse', compte: 'Comptage', mail: 'Mail aux responsables', mailcasse: 'Mail de casse', import: 'Ajout depuis Drive'}
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Rayon conserves').addItem('Relier un téléphone', 'relier').addToUi()
@@ -111,7 +111,8 @@ function envoyerMail(d) {
   const liste = v => (Array.isArray(v) ? v : []).map(x => String(x).trim())
   const noms = liste(d.noms), titres = liste(d.titres)
   const ligne = (l, style) => {
-    const c = codes.filter(x => !places[x.code] && new RegExp('(^|\\D)' + x.code + '(\\D|$)').test(l))
+    // Un produit présent sous deux motifs a son code-barres dans chaque cadre.
+    const c = codes.filter(x => l.trim() === 'Code-barres : ' + x.code || !places[x.code] && new RegExp('(^|\\D)' + x.code + '(\\D|$)').test(l))
     const seul = c.length === 1 && l.trim() === 'Code-barres : ' + c[0].code
     return (seul ? '' : '<div' + (style ? ' style="' + style + '"' : '') + '>' + html(l) + '</div>') + c.map(image).join('')
   }
@@ -120,7 +121,7 @@ function envoyerMail(d) {
     if (l.length === 1 && titres.indexOf(t) >= 0) return '<div style="margin:28px 0 12px;padding-bottom:6px;border-bottom:3px solid #b3261b;font-size:20px;font-weight:bold">' + html(t.replace(/\s*:$/, '')) + '</div>'
     if (noms.indexOf(t) < 0) return '<div style="margin:0 0 16px">' + l.map(x => ligne(x)).join('') + '</div>'
     return '<div style="max-width:390px;margin:0 0 18px;border:1px solid #9a9a9a;border-radius:8px;padding:14px 16px">' +
-      l.map((x, i) => ligne(x, i === 0 ? 'font-size:18px;font-weight:bold;line-height:1.3' : /^En stock :/.test(x) ? 'margin-top:6px;font-size:18px;font-weight:bold' : '')).join('') + '</div>'
+      l.map((x, i) => ligne(x, i === 0 ? 'font-size:18px;font-weight:bold;line-height:1.3' : /^(En stock|Quantité) :/.test(x) ? 'margin-top:6px;font-size:18px;font-weight:bold' : '')).join('') + '</div>'
   }).join('')
   page += codes.filter(c => !places[c.code]).map(c => '<div>' + html(c.nom) + ' (' + c.code + ')</div>' + image(c)).join('')
   MailApp.sendEmail({to: a.join(','), subject: objet, body: corps, htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">' + page + '</div>', inlineImages: images})
@@ -164,7 +165,7 @@ function ecrireHistorique(jours) {
   const neufs = []
   jours.forEach(j => Object.keys(j.items || {}).forEach(k => {
     const m = j.items[k], q = Number(m.n) || 0
-    neufs.push([j.jour, new Date(m.at), (OPERATIONS[m.op] || '') + (m.motif ? ' (' + m.motif + ')' : '') + (m.annule ? ', annulé' : ''), texte(m.nom), texte(m.code), m.op === 'mail' ? '' : m.op === 'sortie' || m.op === 'perte' ? -q : q, m.op === 'mail' ? '' : Number(m.apres) || 0])
+    neufs.push([j.jour, new Date(m.at), (OPERATIONS[m.op] || '') + (m.motif ? ' (' + m.motif + ')' : '') + (m.annule ? ', annulé' : ''), texte(m.nom), texte(m.code), /^mail/.test(m.op) ? '' : m.op === 'sortie' || m.op === 'perte' ? -q : q, /^mail/.test(m.op) ? '' : Number(m.apres) || 0])
   }))
   const lignes = neufs.concat(vieux).sort((a, b) => a[0] === b[0] ? new Date(b[1]) - new Date(a[1]) : a[0] < b[0] ? 1 : -1)
   tableau(f, ['Jour', 'Heure', 'Opération', 'Produit', 'Code-barres', 'Boîtes', 'Reste'], lignes)
