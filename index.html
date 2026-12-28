@@ -54,7 +54,7 @@ dialog::backdrop{background:#1a0c08b3}
 .pic img{cursor:zoom-in}
 .head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}.head h2{margin:6px 0 0}
 .big{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;align-items:center;margin-bottom:14px}.big .can{width:110px;height:122px}
-.ops{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}.ops button{padding:8px 2px;font-size:15px}.ops [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ops{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}.ops button{padding:8px 2px;font-size:15px}.ops.deux{grid-template-columns:repeat(2,minmax(0,1fr))}.deux button{padding:12px 4px;font-weight:600}.ops [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .step{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:8px;margin-bottom:12px}.step input{text-align:center;font:700 28px "Barlow Condensed","Arial Narrow",sans-serif}.step button{font-size:24px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 #dlg.scan{height:100%;max-height:100%;border-radius:0;margin:0 auto}
@@ -81,6 +81,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 </section>
 <section id="v-mail" hidden>
  <h2>Prévenir mes responsables</h2>
+ <div class="ops deux" id="quoi" role="group" aria-label="Quel mail"></div>
  <div id="picks" class="block"></div>
  <div id="compose">
  <label>Destinataires<input id="to" type="text" inputmode="email" autocomplete="off" placeholder="nom@exemple.fr, autre@exemple.fr"></label>
@@ -112,7 +113,7 @@ video{width:100%;height:100%;object-fit:cover;display:block}
 {
 const $=i=>document.getElementById(i),dlg=$('dlg'),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
 const CONS={stop:['Arrêter les commandes','Arrêter les commandes pour le moment'],baisse:['Réduire les commandes','Réduire les commandes'],commander:['À commander','À commander'],date:['Date courte','Date courte, à écouler en priorité'],info:['À signaler','Pour information']}
-const OPS={entree:'Entrée',sortie:'Mise en rayon',perte:'Perte',compte:'Comptage'},MOTIFS=['Cassé ou abîmé','Périmé','Vol','Autre']
+const OPS={entree:'Entrée',sortie:'Mise en rayon',perte:'Casse',compte:'Comptage'},MOTIFS=['Cassé ou abîmé','Périmé','Vol','Autre']
 const TABS={stock:'Stock',mail:'Message',hist:'Historique',plus:'Réglages'}
 let db=null,mcp=null,assets=null,dl=null,ready=false,prods=new Map(),days=new Map(),conf={to:'',sign:''},tab='stock',filter='tous',picked=null,choix=new Map(),edited=false,sheet=null,stream=null,loop=0,toastT
 const p2=n=>String(n).padStart(2,'0'),day=(d=new Date())=>d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())
@@ -192,8 +193,8 @@ function go(t){tab=t;for(const k in TABS)$('v-'+k).hidden=k!==t;$('tabs').innerH
 function draw(){
  const all=list(),sig=all.filter(p=>p.consigne)
  if(ready)$('sum').textContent=all.length?`${boites(all.reduce((n,p)=>n+p.qte,0))} · ${all.length} produit${all.length>1?'s':''} · ${sig.length} à signaler`:'Aucun produit pour le moment'
- const m=$('tabs').querySelector('[data-t=mail]'),att=sig.filter(p=>!p.signale).length;if(m)if(att){m.dataset.n=att;m.setAttribute('aria-label','Message, '+att+' à envoyer')}else{delete m.dataset.n;m.removeAttribute('aria-label')}
- if(tab==='stock')drawStock(all);if(tab==='mail')drawMail(sig);if(tab==='hist')drawHist()}
+ const m=$('tabs').querySelector('[data-t=mail]'),att=sig.filter(p=>!p.signale).length+casse().length;if(m)if(att){m.dataset.n=att;m.setAttribute('aria-label','Message, '+att+' à envoyer')}else{delete m.dataset.n;m.removeAttribute('aria-label')}
+ if(tab==='stock')drawStock(all);if(tab==='mail'){drawQuoi(sig);quoi==='casse'?drawCasse():drawMail(sig)}if(tab==='hist')drawHist()}
 const FIL={tous:['Tous',()=>1],signal:['À signaler',p=>p.consigne],zero:['Rupture',p=>!p.qte],date:['Dates sous 30 jours',p=>p.qte&&p.date&&p.date<=dans30()],releve:['À recompter',p=>p.releve]}
 function drawStock(all){
  if(filter==='releve'&&!all.some(p=>p.releve))filter='tous'
@@ -240,7 +241,7 @@ function product(c){const p=prods.get(c);if(!p)return
  const cons=()=>{const k=$('cons').value,note=k?$('note').value.trim():'';return k===p.consigne&&note===(p.note||'')?null:{consigne:k,note,signale:0}}
  $('fCons').onsubmit=e=>{e.preventDefault();const x=cons();if(!x)return toast(p.signale?'Déjà signalé. Pour le renvoyer, touchez « Voir le mail ».':p.consigne?'Déjà dans le prochain mail.':'Choisissez d’abord une consigne.');choix.delete(c);const n=list().filter(q=>q.code!==c&&q.consigne&&!q.signale).length+1;save(x,null,x.consigne?'Ajouté au mail : '+n+' en attente':'Consigne retirée',e.submitter)}
  $('toMail').onclick=async()=>{if(!$('cons').value)return toast('Choisissez d’abord une consigne.');const x=cons();if(x)try{await store({...prods.get(c),...x})}catch{return}
-  choix.set(c,true);dlg.close();go('mail')}
+  choix.set(c,true);dlg.close();if(quoi!=='signal')$('quoi').querySelector('[data-q=signal]')?.click();go('mail')}
  let trouve=null;if($('web'))$('web').onclick=()=>{$('det').open=true;trouve=auto(c,$('auto'),{nom:'fNom',marque:'fMarque',format:'fFormat'},true);$('det').scrollIntoView({block:'start'})}
  $('fEdit').onsubmit=e=>{e.preventDefault();const f=readFields();if(!f.nom)return toast('Indiquez le nom du produit.');save(f,null,'Fiche enregistrée',e.submitter).then(()=>trouve?.then(x=>photo(c,x)))}
  let sure=false;$('del').onclick=e=>{if(!sure){sure=true;e.target.textContent='Confirmer la suppression';return}
@@ -325,19 +326,41 @@ function compose(ps){const groups=Object.keys(CONS).map(k=>[k,ps.filter(p=>p.con
  'Bonjour,\n\nVoici le point du rayon conserves au '+fr(day())+'.\n\n'+groups.map(([k,g])=>CONS[k][1]+' :\n\n'+g.map(line).join('\n\n')).join('\n\n')+'\n\nCordialement'+(conf.sign?',\n'+conf.sign:'')]}
 /* Les consignes s’accumulent dans « À envoyer » jusqu’au mail ; ce qui est déjà signalé n’est pas renvoyé, sauf si on le coche. */
 let vieuxOuverts=false
+/* Mail de casse : chaque mise en casse non annulée et pas encore envoyée, additionnée par produit et par motif. */
+let quoi='signal',base='';const retires=new Set(),brouillons={}
+function casse(){const g=new Map();for(const j of [...days.values()].sort((a,b)=>a.jour<b.jour?-1:1))for(const [k,m] of Object.entries(j.items||{})){if(m.op!=='perte'||m.annule||m.declare)continue
+  const motif=m.motif||'Autre',cle=m.code+'|'+motif,p=prods.get(m.code);let e=g.get(cle);if(!e)g.set(cle,e={cle,code:m.code,motif,nom:p?.nom||m.nom||m.code,marque:p?.marque||'',format:p?.format||'',n:0,jours:[],refs:[]})
+  e.n+=+m.n||0;e.refs.push([j.jour,k]);if(!e.jours.includes(j.jour))e.jours.push(j.jour)}
+ return [...g.values()].sort((a,b)=>a.nom.localeCompare(b.nom,'fr'))}
+/* Ce qui est coché pour le mail affiché. */
+const coches=()=>quoi==='casse'?casse().filter(e=>!retires.has(e.cle)):list().filter(p=>p.consigne&&picked?.has(p.code))
+const parMotif=es=>MOTIFS.map(m=>[m,es.filter(e=>e.motif===m)]).filter(g=>g[1].length),total=es=>boites(es.reduce((n,e)=>n+e.n,0)),nb=es=>{const n=new Set(es.map(e=>e.code)).size;return n+' produit'+(n>1?'s':'')}
+const veille=e=>e.jours.some(j=>j!==day())?e.jours.map(fr).join(', '):''
+function composeCasse(es){const line=e=>[e.nom.trim(),[e.marque,poids(e.format)].filter(Boolean).join(' · '),'Quantité : '+boites(e.n),veille(e)&&'Mis en casse le '+veille(e),'Code-barres : '+e.code].filter(Boolean).join('\n')
+ return ['Rayon conserves, casse du '+fr(day())+' : '+nb(es)+', '+total(es),
+ 'Bonjour,\n\nVoici la casse du rayon conserves au '+fr(day())+' : '+nb(es)+', '+total(es)+' au total.\n\n'+parMotif(es).map(([m,g])=>m+' :\n\n'+g.map(line).join('\n\n')).join('\n\n')+'\n\nCordialement'+(conf.sign?',\n'+conf.sign:'')]}
+const empreinte=es=>JSON.stringify(es.map(e=>[e.cle,e.n]))
+function ecrire(ps){if(edited||!ps.length)return;[$('subject').value,$('text').value]=quoi==='casse'?composeCasse(ps):compose(ps);if(quoi==='casse')base=empreinte(ps)}
+function drawQuoi(sig){const c=(n,t)=>t+(n?' ('+n+')':'');$('quoi').innerHTML=[['signal',c(sig.filter(p=>!p.signale).length,'À signaler')],['casse',c(casse().length,'Casse')]].map(([k,t])=>`<button type="button" data-q="${k}" aria-pressed="${k===quoi}">${t}</button>`).join('')}
+$('quoi').onclick=e=>{const q=e.target.dataset.q;if(!q||q===quoi)return;brouillons[quoi]={edited,subject:$('subject').value,text:$('text').value};quoi=q;const b=brouillons[q];edited=!!b?.edited;$('subject').value=b?.subject||'';$('text').value=b?.text||'';$('mailnote').textContent='';draw()}
+function drawCasse(){const es=casse()
+ $('picks').innerHTML=!ready?'':es.length?`<h2>À envoyer : ${nb(es)}, ${total(es)}</h2>`+parMotif(es).map(([m,g])=>`<h3><span class="tag">${m}</span></h3>`+g.map(e=>`<label class="chk"><input type="checkbox" data-r="${esc(e.cle)}"${retires.has(e.cle)?'':' checked'}><span><b>${esc(e.nom)}</b>${e.marque?' · '+esc(e.marque):''} · ${boites(e.n)}${veille(e)?'<br><span class="mut">Mis en casse le '+veille(e)+'</span>':''}</span></label>`).join('')).join(''):'<p class="note">Aucune casse en attente. Dans la fiche d’un produit, choisissez « Casse » et le nombre de boîtes : il s’ajoute ici jusqu’à votre prochain mail.</p>'
+ suite(coches())}
 function drawMail(sig){picked=new Set(sig.filter(p=>choix.get(p.code)??!p.signale).map(p=>p.code))
  const box=p=>`<label class="chk"><input type="checkbox" id="k${esc(p.code)}" data-k="${esc(p.code)}"${picked.has(p.code)?' checked':''}><span><b>${esc(p.nom)}</b>${p.marque?' · '+esc(p.marque):''} · ${boites(p.qte)}${p.note?'<br><span class="mut">'+esc(p.note)+'</span>':''}${p.signale?`<br><span class="tag ${esc(p.consigne)}">${CONS[p.consigne]?.[0]||''}</span> <span class="tag fait">Signalé le ${new Date(p.signale).toLocaleDateString('fr-FR')}</span>`:''}</span></label>`
  const att=sig.filter(p=>!p.signale),vieux=sig.filter(p=>p.signale);if(vieux.some(p=>picked.has(p.code)))vieuxOuverts=true
  $('picks').innerHTML=!ready?'':(att.length?`<h2>À envoyer : ${att.length} produit${att.length>1?'s':''}</h2>`+Object.keys(CONS).map(k=>[k,att.filter(p=>p.consigne===k)]).filter(g=>g[1].length).map(([k,g])=>`<h3><span class="tag ${k}">${CONS[k][0]}</span></h3>`+g.map(box).join('')).join(''):'<p class="note">Rien en attente. Dans la fiche d’un produit, choisissez une consigne, par exemple « Arrêter les commandes » : il s’ajoute ici jusqu’à votre prochain mail.</p>')
   +(vieux.length?`<details id="vieux"${vieuxOuverts?' open':''}><summary style="padding:14px 0;font-weight:600">Déjà signalés : ${vieux.length}</summary>${vieux.map(box).join('')}</details>`:'')
  if($('vieux'))$('vieux').ontoggle=e=>{vieuxOuverts=e.target.open}
- const ps=sig.filter(p=>picked.has(p.code));$('compose').hidden=!ps.length&&!edited
- if(!edited&&ps.length)[$('subject').value,$('text').value]=compose(ps);ecart(ps)
+ suite(sig.filter(p=>picked.has(p.code)))}
+function suite(ps){$('compose').hidden=!ps.length&&!edited;ecrire(ps);ecart(ps)
  if(!$('to').value)$('to').value=conf.to;$('rewrite').hidden=!edited;const D=!!window.drive?.relie();$('direct').hidden=!D;$('codes').className=D?'':'pri';if(D!==autres){autres=D;$('autres').open=!D;$('autres').firstElementChild.hidden=!D}calme()}
 /* Un texte retouché n’est jamais remplacé tout seul : on prévient s’il ne correspond plus aux produits cochés. */
-const ecart=ps=>{$('ecart').hidden=!edited||list().every(p=>!p.consigne||ps.includes(p)===$('text').value.includes(p.code))}
+const ecart=ps=>{$('ecart').hidden=!edited||(quoi==='casse'?base===empreinte(ps):list().every(p=>!p.consigne||ps.includes(p)===$('text').value.includes(p.code)))}
 function mail(){const to=mails($('to').value),bad=to.find(m=>!okMail(m));if(bad||!to.length){toast(bad?'Adresse à vérifier : '+bad:'Indiquez au moins un destinataire.');$('to').focus();return null}return {to,subject:$('subject').value.trim(),body:$('text').value}}
-function mark(via,to){const cs=[...picked].filter(c=>prods.get(c)?.consigne);const produits=cs.map(c=>{const p=prods.get(c);return {code:c,nom:p.nom,marque:p.marque||'',consigne:p.consigne,note:p.note||'',qte:p.qte}});write(async()=>{for(const c of cs)await db.doc('produits/'+c).update({signale:Date.now()});await log({op:'mail',nom:produits.map(p=>p.nom).join(', '),produits,via,to:to.join(', ')})}).then(()=>{choix.clear();vieuxOuverts=edited=false;draw()},failed)}
+function mark(via,to,es=coches()){if(quoi==='casse')return write(async()=>{const at=Date.now(),j={};for(const e of es)for(const [d,k] of e.refs)(j[d]??={})[k]={declare:at};for(const d in j)await db.doc('mouvements/'+d).update({items:j[d]})
+  await log({op:'mailcasse',nom:es.map(e=>e.nom+' ('+e.n+')').join(', '),casse:es.map(e=>({code:e.code,nom:e.nom,motif:e.motif,n:e.n})),via,to:to.join(', ')})}).then(()=>{retires.clear();delete brouillons.casse;if(quoi==='casse')edited=false;draw()},failed)
+ const cs=[...picked].filter(c=>prods.get(c)?.consigne);const produits=cs.map(c=>{const p=prods.get(c);return {code:c,nom:p.nom,marque:p.marque||'',consigne:p.consigne,note:p.note||'',qte:p.qte}});write(async()=>{for(const c of cs)await db.doc('produits/'+c).update({signale:Date.now()});await log({op:'mail',nom:produits.map(p=>p.nom).join(', '),produits,via,to:to.join(', ')})}).then(()=>{choix.clear();vieuxOuverts=edited=false;draw()},failed)}
 $('gmail').onclick=async e=>{const m=mail(),b=e.currentTarget;if(!m)return;b.disabled=true;b.textContent='Envoi…';$('mailnote').textContent=''
  try{await mcp.callTool('Gmail','send_message',m);$('mailnote').textContent='Mail envoyé à '+m.to.join(', ')+'.';mark('Gmail',m.to)}
  catch(x){$('mailnote').textContent=['needs_reauth','server_not_connected','not_in_manifest','not_granted'].includes(x?.code)?'Gmail n’est pas accessible ici : rien n’a été envoyé. Copiez le message ou ouvrez votre messagerie.':'L’envoi n’est pas confirmé. Regardez vos messages envoyés dans Gmail avant de recommencer.'}
@@ -349,7 +372,7 @@ const inv=t=>t.replace(/./g,b=>1-b),barres=c=>{if(!eanOk(c))return '';const l=d=
 function planche(ps){const L=800,H=330,v=document.createElement('canvas'),g=v.getContext('2d');v.width=L;v.height=H*ps.length;g.fillStyle='#fff';g.fillRect(0,0,L,v.height)
  const mot=(t,x,y,f,m)=>{g.font=f+' "Barlow",Arial,sans-serif';if(g.measureText(t).width>m){while(t&&g.measureText(t+'…').width>m)t=t.slice(0,-1);t+='…'}g.fillText(t,x,y)}
  ps.forEach((p,i)=>{const y=i*H,b=barres(p.code),e=6,x=Math.round((L-b.length*e)/2);g.fillStyle='#000';g.textAlign='left'
-  mot(p.nom,30,y+48,'700 34px',L-60);mot([p.marque,poids(p.format),boites(p.qte)+' en stock',CONS[p.consigne]?.[0]].filter(Boolean).join(' · '),30,y+86,'400 25px',L-60)
+  mot(p.nom,30,y+48,'700 34px',L-60);mot([p.marque,poids(p.format),p.motif?boites(p.n):boites(p.qte)+' en stock',p.motif||CONS[p.consigne]?.[0]].filter(Boolean).join(' · '),30,y+86,'400 25px',L-60)
   for(let j=0;j<b.length;j++)if(b[j]==='1')g.fillRect(x+j*e,y+112,e,146)
   g.textAlign='center';mot(p.code+(b?'':' (code non scannable)'),L/2,b?y+290:y+190,'600 30px',L-60);if(i<ps.length-1){g.fillStyle='#ccc';g.fillRect(0,y+H-2,L,2)}})
  return new Promise((ok,no)=>v.toBlob(x=>x?ok(x):no(),'image/png'))}
@@ -358,15 +381,15 @@ let pret='',envoi={},autres=null
 const petit=c=>{const b=barres(c),e=6,v=document.createElement('canvas'),g=v.getContext('2d');v.width=678;v.height=200;g.fillStyle='#fff';g.fillRect(0,0,678,200);g.fillStyle='#000';const x=Math.round((678-b.length*e)/2/2)*2;for(let j=0;j<b.length;j++)if(b[j]==='1')g.fillRect(x+j*e,8,e,146);g.font='600 28px Arial,sans-serif';g.textAlign='center';g.fillText(c,339,188);return v.toDataURL('image/png').split(',')[1]}
 const calme=()=>{pret='';$('direct').textContent='Envoyer le mail'}
 $('direct').onclick=async e=>{const b=e.currentTarget,m=mail();if(!m)return;if(!m.subject)return toast('Indiquez l’objet du mail.')
- const ps=list().filter(p=>p.consigne&&picked?.has(p.code)&&barres(p.code));const sans=list().filter(p=>p.consigne&&picked?.has(p.code)&&!barres(p.code));if(ps.length>40)return toast('40 produits au maximum par mail. Décochez-en quelques-uns.');if(m.to.length>10)return toast('10 adresses au maximum.')
- const cle=JSON.stringify([m,ps.map(p=>p.code)]);if(pret!==cle){pret=cle;b.textContent='Confirmer l’envoi à '+(m.to.length>1?m.to.length+' personnes':m.to[0]);$('mailnote').textContent='Relisez le message. '+(ps.length?'À l’envoi, chaque produit est présenté dans un cadre avec son code-barres.':'')+(sans.length?' Sans code-barres, car le numéro n’est pas valide : '+sans.map(p=>p.nom||p.code).join(', ')+'.':'');return}
+ const es=coches(),uniques=es.filter((p,i)=>es.findIndex(x=>x.code===p.code)===i),ps=uniques.filter(p=>barres(p.code)),sans=uniques.filter(p=>!barres(p.code));if(ps.length>40)return toast('40 produits au maximum par mail. Décochez-en quelques-uns.');if(m.to.length>10)return toast('10 adresses au maximum.')
+ const cle=JSON.stringify([quoi,m,ps.map(p=>p.code)]);if(pret!==cle){pret=cle;b.textContent='Confirmer l’envoi à '+(m.to.length>1?m.to.length+' personnes':m.to[0]);$('mailnote').textContent='Relisez le message. '+(ps.length?'À l’envoi, chaque produit est présenté dans un cadre avec son code-barres.':'')+(sans.length?' Sans code-barres, car le numéro n’est pas valide : '+sans.map(p=>p.nom||p.code).join(', ')+'.':'');return}
  if(envoi.cle!==cle)envoi={cle,id:crypto.randomUUID()}
- b.disabled=true;b.textContent='Envoi…';try{await drive.mail({id:envoi.id,a:m.to,objet:m.subject,texte:m.body,noms:list().filter(p=>p.consigne&&picked?.has(p.code)).map(p=>p.nom.trim()),titres:Object.values(CONS).map(c=>c[1]+' :'),codes:ps.map(p=>({code:p.code,nom:p.nom,png:petit(p.code)}))});envoi={};$('mailnote').textContent='Mail envoyé à '+m.to.join(', ')+'.';toast('Mail envoyé');mark('Google',m.to)}
+ b.disabled=true;b.textContent='Envoi…';try{await drive.mail({id:envoi.id,a:m.to,objet:m.subject,texte:m.body,noms:es.map(p=>p.nom.trim()),titres:quoi==='casse'?MOTIFS.map(t=>t+' :'):Object.values(CONS).map(c=>c[1]+' :'),codes:ps.map(p=>({code:p.code,nom:p.nom,png:petit(p.code)}))});envoi={};$('mailnote').textContent='Mail envoyé à '+m.to.join(', ')+'.';toast('Mail envoyé');mark('Google',m.to,es)}
  catch(x){$('mailnote').textContent={cle:'Rien n’a été envoyé : le lien avec Google ne marche plus. Refaites « Relier un téléphone » dans votre tableau.',quota:'Rien n’a été envoyé : la limite de mails du jour est atteinte.',mail:'Rien n’a été envoyé : vérifiez les adresses et l’objet.'}[x?.erreur]||'Envoi non confirmé. Touchez à nouveau « Envoyer le mail » : il ne partira pas deux fois.'}
  b.disabled=false;calme()}
 const partage=()=>{try{return !!navigator.canShare?.({files:[new File([''],'a.png',{type:'image/png'})]})}catch{return false}}
 if(!partage())$('codes').textContent='Télécharger les codes-barres'
-$('codes').onclick=async e=>{const b=e.currentTarget,ps=list().filter(p=>p.consigne&&picked?.has(p.code));if(!ps.length)return toast('Cochez au moins un produit.')
+$('codes').onclick=async e=>{const b=e.currentTarget,ps=coches();if(!ps.length)return toast('Cochez au moins un produit.')
  b.disabled=true;try{const lots=[];for(let i=0;i<ps.length;i+=6)lots.push(ps.slice(i,i+6));if(lots.length>10)return toast('60 produits au maximum par envoi. Décochez-en quelques-uns.')
   const im=await Promise.all(lots.map(planche)),nom=i=>'codes-barres-'+day()+(im.length>1?'-'+(i+1):'')+'.png'
   if(!partage()){if(!dl)return toast('Téléchargement impossible ici.');for(let i=0;i<im.length;i++)await dl.save({filename:nom(i),data:im[i]});return}
@@ -376,13 +399,13 @@ $('codes').onclick=async e=>{const b=e.currentTarget,ps=list().filter(p=>p.consi
 const askSent=(via,to)=>toast('Mail envoyé ?','Oui, le noter',()=>mark(via,to))
 $('mailto').onclick=()=>{const m=mail();if(!m)return;const a=document.createElement('a');a.href='mailto:'+m.to.map(encodeURIComponent).join(',')+'?subject='+encodeURIComponent(m.subject)+'&body='+encodeURIComponent(m.body.replace(/\n/g,'\r\n'));document.body.append(a);a.click();a.remove();$('mailnote').textContent='Si rien ne s’ouvre, utilisez « Copier le message ».';askSent('messagerie',m.to)}
 $('copy').onclick=()=>{const t=$('subject').value+'\n\n'+$('text').value;const no=()=>{$('text').focus();$('text').select();toast('Copie refusée : le message est sélectionné, copiez-le à la main.')};try{navigator.clipboard.writeText(t).then(()=>askSent('copie',mails($('to').value)),no)}catch{no()}}
-$('text').oninput=$('subject').oninput=()=>{edited=true;$('rewrite').hidden=false;calme();ecart(list().filter(p=>p.consigne&&picked?.has(p.code)))};$('to').addEventListener('input',()=>calme())
+$('text').oninput=$('subject').oninput=()=>{edited=true;$('rewrite').hidden=false;calme();ecart(coches())};$('to').addEventListener('input',()=>calme())
 $('rewrite').onclick=()=>{edited=false;draw()}
-$('picks').onchange=e=>{const c=e.target.dataset.k;if(c){choix.set(c,e.target.checked);e.target.checked?picked.add(c):picked.delete(c);const ps=list().filter(p=>p.consigne&&picked.has(p.code));if(!edited&&ps.length)[$('subject').value,$('text').value]=compose(ps);$('compose').hidden=!ps.length&&!edited;calme();ecart(ps)}}
+$('picks').onchange=e=>{const c=e.target.dataset.k,q=e.target.dataset.r;if(q){e.target.checked?retires.delete(q):retires.add(q);const es=coches();$('compose').hidden=!es.length&&!edited;ecrire(es);calme();ecart(es)}if(c){choix.set(c,e.target.checked);e.target.checked?picked.add(c):picked.delete(c);const ps=coches();ecrire(ps);$('compose').hidden=!ps.length&&!edited;calme();ecart(ps)}}
 
 /* Historique */
-function drawHist(){const rows=[...days.values()].sort((a,b)=>a.jour<b.jour?1:-1).map(d=>{const it=Object.values(d.items||{}).sort((a,b)=>b.at-a.at);return `<div class="block"><h2>${new Date(d.jour+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</h2>${it.map(m=>{const s=m.op==='entree'||m.op==='import'?'+'+m.n:m.op==='compte'?(m.n>0?'+':'')+m.n:m.op==='mail'?'Mail':'−'+m.n;return `<div class="mv${m.annule?' off':''}"><span class="num">${esc(s).replace('-','−')}</span><span>${m.produits?m.produits.map(p=>`<b>${esc(p.nom)}</b> : ${esc((CONS[p.consigne]?.[1]||'').toLowerCase())}`).join('<br>'):`<b>${esc(m.nom)}</b>`}<br><span class="mut">${new Date(m.at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})} · ${m.op==='mail'?'Responsables prévenus'+(m.to?' : '+esc(m.to):''):esc(m.op==='import'?'Ajout depuis Drive':OPS[m.op]||'')+(m.motif?' ('+esc(m.motif.toLowerCase())+')':'')+' · reste '+boites(+m.apres)}${m.annule?' · annulé':''}</span></span></div>`}).join('')}</div>`})
- $('hist').innerHTML=rows.join('')||'<p class="note">Les entrées, mises en rayon, pertes, comptages et mails apparaîtront ici.</p>'}
+function drawHist(){const rows=[...days.values()].sort((a,b)=>a.jour<b.jour?1:-1).map(d=>{const it=Object.values(d.items||{}).sort((a,b)=>b.at-a.at);return `<div class="block"><h2>${new Date(d.jour+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'})}</h2>${it.map(m=>{const s=m.op==='entree'||m.op==='import'?'+'+m.n:m.op==='compte'?(m.n>0?'+':'')+m.n:m.op==='mail'||m.op==='mailcasse'?'Mail':'−'+m.n;return `<div class="mv${m.annule?' off':''}"><span class="num">${esc(s).replace('-','−')}</span><span>${m.casse?m.casse.map(p=>`<b>${esc(p.nom)}</b> : ${boites(+p.n)}, ${esc(String(p.motif).toLowerCase())}`).join('<br>'):m.produits?m.produits.map(p=>`<b>${esc(p.nom)}</b> : ${esc((CONS[p.consigne]?.[1]||'').toLowerCase())}`).join('<br>'):`<b>${esc(m.nom)}</b>`}<br><span class="mut">${new Date(m.at).toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'})} · ${m.op==='mail'||m.op==='mailcasse'?(m.op==='mail'?'Responsables prévenus':'Casse envoyée')+(m.to?' : '+esc(m.to):''):esc(m.op==='import'?'Ajout depuis Drive':OPS[m.op]||'')+(m.motif?' ('+esc(m.motif.toLowerCase())+')':'')+' · reste '+boites(+m.apres)}${m.annule?' · annulé':''}</span></span></div>`}).join('')}</div>`})
+ $('hist').innerHTML=rows.join('')||'<p class="note">Les entrées, mises en rayon, casses, comptages et mails apparaîtront ici.</p>'}
 
 /* Réglages */
 $('setSave').onclick=()=>{const l=mails($('setTo').value),bad=l.find(m=>!okMail(m));if(bad)return toast('Adresse à vérifier : '+bad);if(!ready)return toast('Le stock n’est pas encore chargé.')
@@ -423,9 +446,9 @@ $('list').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.id===
 dlg.onclick=e=>{if(e.target===dlg||e.target.closest('[data-x]'))dlg.close()}
 
 /* Reprise de la saisie en cours si la page est mise à jour. */
-const hot=window.claude?.hot,snap=()=>({tab,edited,to:$('to').value,subject:$('subject').value,text:$('text').value,sheet,f:sheet?[...dlg.querySelectorAll('input[id]:not([type=file]),select[id]')].map(x=>[x.id,x.value]):[]})
+const hot=window.claude?.hot,snap=()=>({tab,quoi,base,edited,to:$('to').value,subject:$('subject').value,text:$('text').value,sheet,f:sheet?[...dlg.querySelectorAll('input[id]:not([type=file]),select[id]')].map(x=>[x.id,x.value]):[]})
 let saved=null;hot?.snapshot(snap);if(hot?.ready)hot.ready(d=>{saved=d;if(ready)restore()});else saved=hot?.data
-function restore(){const d=saved;saved=null;if(!d?.tab)return;if(d.edited){edited=true;$('subject').value=d.subject;$('text').value=d.text}if(d.to)$('to').value=d.to;go(TABS[d.tab]?d.tab:'stock');const s=d.sheet;if(s?.type==='new')create(s.c);else if(s?.type==='prod'&&prods.has(s.c))product(s.c);else return;for(const [i,v] of d.f||[])if($(i)){$(i).value=v;$(i).dispatchEvent(new Event('input'))}}
+function restore(){const d=saved;saved=null;if(!d?.tab)return;if(d.quoi){quoi=d.quoi;base=d.base}if(d.edited){edited=true;$('subject').value=d.subject;$('text').value=d.text}if(d.to)$('to').value=d.to;go(TABS[d.tab]?d.tab:'stock');const s=d.sheet;if(s?.type==='new')create(s.c);else if(s?.type==='prod'&&prods.has(s.c))product(s.c);else return;for(const [i,v] of d.f||[])if($(i)){$(i).value=v;$(i).dispatchEvent(new Event('input'))}}
 go('stock')
 ;(async()=>{const use=n=>window.claude?.use?window.claude.use(n).catch(()=>null):Promise.resolve(null)
  use('mcp').then(m=>{mcp=m;$('gmail').hidden=!m});use('assets').then(a=>assets=a);use('downloads').then(d=>{dl=d;$('csvBox').hidden=!d})
@@ -434,7 +457,7 @@ go('stock')
  const dead=()=>{clearTimeout(late);ready=false;$('sum').textContent='Connexion au stock perdue. Rouvrez l’application.'}
  db.collection('produits').onSnapshot(s=>{if(s.metadata.fromCache&&!ready)return;prods=new Map(s.docs.map(d=>[d.id,d.data()]));if(!s.metadata.fromCache)clearTimeout(late);const first=!ready;ready=true;draw();if(first&&saved)restore();if(first)setTimeout(completer,4000)},dead)
  window.drive?.suivre(()=>{if(ready&&tab==='stock'&&!$('imp')&&window.drive.nouveaux())draw()})
- db.collection('mouvements').orderBy('jour','desc').limit(31).onSnapshot(s=>{days=new Map(s.docs.map(d=>[d.id,d.data()]));if(tab==='hist')draw()},()=>{})
+ db.collection('mouvements').orderBy('jour','desc').limit(31).onSnapshot(s=>{days=new Map(s.docs.map(d=>[d.id,d.data()]));if(ready)draw()},()=>{})
  db.doc('reglages/mail').onSnapshot(s=>{if(!s.exists)return;const d=s.data();if($('to').value===conf.to)$('to').value=d.to;conf=d;if(document.activeElement!==$('setTo'))$('setTo').value=d.to;if(document.activeElement!==$('setSign'))$('setSign').value=d.sign;if(tab==='mail')draw()},()=>{})
 })()
 }
