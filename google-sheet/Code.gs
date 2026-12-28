@@ -6,7 +6,7 @@
  */
 const SITE = 'https://gg-74.github.io/rayon-conserves/'
 const CONSIGNES = {stop: 'Arrêter les commandes', baisse: 'Réduire les commandes', commander: 'À commander', date: 'Date courte, à écouler', info: 'À signaler'}
-const OPERATIONS = {entree: 'Entrée', sortie: 'Mise en rayon', perte: 'Casse', compte: 'Comptage', mail: 'Mail aux responsables', mailcasse: 'Mail de casse', import: 'Ajout depuis Drive'}
+const OPERATIONS = {entree: 'Entrée', sortie: 'Mise en rayon', perte: 'Casse', compte: 'Comptage', mail: 'Mail aux responsables', mailcasse: 'Mail de casse', mailecart: 'Mail de stock faux', import: 'Ajout depuis Drive'}
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Rayon conserves').addItem('Relier un téléphone', 'relier').addToUi()
@@ -121,7 +121,7 @@ function envoyerMail(d) {
     if (l.length === 1 && titres.indexOf(t) >= 0) return '<div style="margin:28px 0 12px;padding-bottom:6px;border-bottom:3px solid #b3261b;font-size:20px;font-weight:bold">' + html(t.replace(/\s*:$/, '')) + '</div>'
     if (noms.indexOf(t) < 0) return '<div style="margin:0 0 16px">' + l.map(x => ligne(x)).join('') + '</div>'
     return '<div style="max-width:390px;margin:0 0 18px;border:1px solid #9a9a9a;border-radius:8px;padding:14px 16px">' +
-      l.map((x, i) => ligne(x, i === 0 ? 'font-size:18px;font-weight:bold;line-height:1.3' : /^(En stock|Quantité) :/.test(x) ? 'margin-top:6px;font-size:18px;font-weight:bold' : '')).join('') + '</div>'
+      l.map((x, i) => ligne(x, i === 0 ? 'font-size:18px;font-weight:bold;line-height:1.3' : /^(En stock|Quantité|En rayon) :/.test(x) ? 'margin-top:6px;font-size:18px;font-weight:bold' : '')).join('') + '</div>'
   }).join('')
   page += codes.filter(c => !places[c.code]).map(c => '<div>' + html(c.nom) + ' (' + c.code + ')</div>' + image(c)).join('')
   MailApp.sendEmail({to: a.join(','), subject: objet, body: corps, htmlBody: '<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">' + page + '</div>', inlineImages: images})
@@ -184,13 +184,18 @@ function ecrireSignalements(jours, produits) {
   if (f.getLastRow() > 1) f.getRange(2, 1, f.getLastRow() - 1, n).getValues().forEach(l => { connus[cle(l[0], l[3])] = true })
   jours.forEach(j => Object.keys(j.items || {}).forEach(k => {
     const m = j.items[k]
-    if (m.op !== 'mail' || m.annule) return
+    if (m.op !== 'mail' && m.op !== 'mailecart' || m.annule) return
     const quand = new Date(Math.floor(Number(m.at) / 1000) * 1000)
     // Les premiers mails notés n'avaient pas le détail : on le retrouve par la date portée par chaque produit.
-    const detail = Array.isArray(m.produits) ? m.produits : produits.filter(p => p.consigne && Math.abs(p.signale - m.at) < 60000)
+    const detail = m.op === 'mailecart' ? m.ecarts || [] : Array.isArray(m.produits) ? m.produits : produits.filter(p => p.consigne && Math.abs(p.signale - m.at) < 60000)
     detail.forEach(p => {
       if (connus[cle(quand, p.code)]) return
       connus[cle(quand, p.code)] = true
+      if (m.op === 'mailecart') {
+        const vu = p.reel === null || p.reel === undefined ? '' : 'Affiché ' + p.affiche + ', en rayon ' + p.reel
+        neufs.push([quand, texte(p.nom), texte(p.marque), texte(p.code), vu ? 'Stock faux' : 'Message', texte([vu, p.note].filter(Boolean).join('. ')), vu ? Number(p.reel) : '', 'Oui'])
+        return
+      }
       neufs.push([quand, texte(p.nom), texte(p.marque), texte(p.code), p.consigne === 'info' ? 'Pour information' : CONSIGNES[p.consigne] || '', texte(p.note), Number(p.qte) || 0, 'Oui'])
     })
   }))
