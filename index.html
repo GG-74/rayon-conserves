@@ -54,7 +54,7 @@ dialog::backdrop{background:#1a0c08b3}
 .pic img{cursor:zoom-in}
 .head{display:flex;justify-content:space-between;gap:12px;align-items:flex-start;margin-bottom:12px}.head h2{margin:6px 0 0}
 .big{display:grid;grid-template-columns:110px minmax(0,1fr);gap:16px;align-items:center;margin-bottom:14px}.big .can{width:110px;height:122px}
-.ops{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}.ops button{padding:8px 2px;font-size:15px}.ops.deux{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}.deux button{padding:12px 2px;font-weight:600}.ligne{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}.ligne .chk{flex:1;min-width:0;border:0}.ligne button{flex:none;font-size:15px}.themes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px}.themes button{padding:10px 6px;font-size:15px}.themes [aria-pressed=true]{background:var(--ink);color:var(--bg)}.encart{border:2px solid var(--line);border-radius:12px;padding:14px;margin:0 0 16px}.encart p{margin:0 0 10px}.ops [aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.ops{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}.ops button{padding:8px 2px;font-size:15px}.ops.deux{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}.deux button{padding:12px 2px;font-weight:600}.ligne{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line)}.ligne .chk{flex:1;min-width:0;border:0}.ligne button{flex:none;font-size:15px}.themes{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-bottom:14px}.themes button{padding:10px 6px;font-size:15px}.themes button:last-child:nth-child(odd){grid-column:1/-1}.themes [aria-pressed=true]{background:var(--ink);color:var(--bg)}.encart{border:2px solid var(--line);border-radius:12px;padding:14px;margin:0 0 16px}.encart p{margin:0 0 10px}.ops [aria-pressed=true]{background:var(--ink);color:var(--bg)}
 .step{display:grid;grid-template-columns:56px minmax(0,1fr) 56px;gap:8px;margin-bottom:12px}.step input{text-align:center;font:700 28px "Barlow Condensed","Arial Narrow",sans-serif}.step button{font-size:24px}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 12px}
 #dlg.scan{height:100%;max-height:100%;border-radius:0;margin:0 auto}
@@ -347,11 +347,12 @@ function drawQuoi(sig){const c=(n,t)=>t+(n?' ('+n+')':'');$('quoi').innerHTML=[[
 $('quoi').onclick=e=>basculer(e.target.dataset.q)
 function basculer(q){if(!q||q===quoi)return;brouillons[quoi]={edited,subject:$('subject').value,text:$('text').value};quoi=q;const b=brouillons[q];edited=!!b?.edited;$('subject').value=b?.subject||'';$('text').value=b?.text||'';$('mailnote').textContent='';draw()}
 /* Message sur un produit : un thème, quelques champs, et le texte se rédige. La liste reste sur le téléphone jusqu’à l’envoi ; le stock de l’application n’est pas modifié. */
-const CHAMPS={affiche:['Sur l’étiquette','Affiché sur l’étiquette'],reel:['En rayon','En rayon'],reserve:['En réserve','En réserve']}
+const CHAMPS={affiche:['Sur l’étiquette','Affiché sur l’étiquette'],reel:['En rayon','En rayon'],reserve:['En réserve','En réserve'],descendre:['Boîtes à descendre','À descendre']}
 /* Thème : titre, champs, champs obligatoires, phrase pour un produit, phrase pour plusieurs. */
 const THEMES={faux:['Stock faux',['affiche','reel'],1,'Le stock affiché sur l’étiquette ne correspond pas à ce que j’ai en rayon.','Le stock affiché sur l’étiquette ne correspond pas à ce que j’ai en rayon pour ces produits.'],
  rupture:['Rupture, à recommander',[],0,'Ce produit est en rupture. Il faudrait le recommander.','Ces produits sont en rupture. Il faudrait les recommander.'],
  reserve:['Stock réserve',['reserve','reel'],0,'Il y a du stock en réserve pour ce produit.','Il y a du stock en réserve pour ces produits.'],
+ descendre:['À descendre des étagères de la réserve',['descendre'],0,'Ce produit est à descendre des étagères de la réserve.','Ces produits sont à descendre des étagères de la réserve.'],
  autre:['Autre',[],0,'Voici un message au sujet de ce produit.','Voici un message au sujet de ces produits.']}
 /* Un message préparé avec un thème retiré depuis reste en attente, dans « Autre », avec son ancien titre. */
 const RETIRES={rayon:'Il en faut plus en rayon',commander:'À commander',baisse:'Réduire les commandes',stop:'Arrêter les commandes',date:'Date courte'}
